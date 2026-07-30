@@ -24,7 +24,7 @@ preflight CORS que el runtime no maneja bien. Un solo endpoint que enruta por
 | Enums inventados por el API | inglés | `NO_CLASSES`, `HIGH` |
 | Enums almacenados en las hojas | español | `ACTIVO`, `SIN_PAQUETE`, `PLATA` |
 | Mensajes de `message` | español | `"Te quedan 4 clases"` |
-| **Nombres de acción** | **español** | `checkin.crear` |
+| **Nombres de acción** | **español** | `checkin.create` |
 
 Los nombres de acción siguen en español a propósito: son identificadores de
 enrutamiento, no campos de payload, y su traducción se decide junto con la
@@ -38,7 +38,7 @@ alumno.
 
 ```jsonc
 {
-  "action": "checkin.crear",
+  "action": "checkin.create",
   "apiKey":  "<clave de Config.API_KEY>",
   "token":   "<token de sesión, salvo en auth.login>",
   "data":    { /* payload de la acción */ }
@@ -111,17 +111,17 @@ Se agregarán cuando el comportamiento del cliente los necesite.
                "firstName": "Marcela", "lastName": "Ríos", "role": "ALUMNO" } }
 ```
 
-#### `auth.verificar`
+#### `auth.verify`
 Valida el token guardado al abrir la app. Devuelve `profile` y `expiresAt`.
 
-#### `auth.cambiarPin`
+#### `auth.changePin`
 `{ "currentPin": "4821", "newPin": "9013" }` → `{ "ok": true }`
 
 ---
 
 ### Alumno
 
-#### `alumno.resumen`
+#### `student.summary`
 La pantalla de inicio en una sola llamada — importa que sea una sola, porque
 cada round-trip a Apps Script cuesta ~600 ms.
 
@@ -156,12 +156,12 @@ cada round-trip a Apps Script cuesta ~600 ms.
 `notices[].type`: `NO_CLASSES` | `EXPIRING_SOON` | `ANNIVERSARY`.
 `notices[].severity`: `HIGH` | `MEDIUM` | `CELEBRATION`.
 
-#### `alumno.historial`
+#### `student.history`
 `{ "from": "2026-01-01", "to": "2026-07-30" }` →
 `{ "total": 47, "items": [ { "attendanceId", "date", "className", "teacher",
 "time", "points", "consumptionType", "status" } ] }`
 
-#### `alumno.actualizarPerfil`
+#### `student.updateProfile`
 Campos editables por el propio alumno: `email`, `birthDate`, `danceRole`,
 `acceptsWhatsapp`. Cualquier otro campo se ignora en silencio.
 
@@ -169,7 +169,7 @@ Campos editables por el propio alumno: `email`, `birthDate`, `danceRole`,
 
 ### Check-in
 
-#### `checkin.crear`
+#### `checkin.create`
 ```jsonc
 // in
 { "code": "384712" }            // del QR o dictado por recepción
@@ -201,7 +201,7 @@ Secuencia en el backend, dentro de un `LockService.getScriptLock()`:
 6. Otorgar puntos base + bonus de racha si aplica.
 7. Escribir en `Log`.
 
-#### `checkin.codigoActual` *(rol recepción)*
+#### `checkin.currentCode` *(rol recepción)*
 ```jsonc
 { "code": "384712", "secondsRemaining": 47,
   "classInProgress": { "classId": "CL-…", "name": "…", "date": "2026-08-03",
@@ -215,16 +215,16 @@ Secuencia en el backend, dentro de un `LockService.getScriptLock()`:
 
 | Acción | Petición | Respuesta |
 |---|---|---|
-| `recepcion.buscarAlumno` | `{ query }` | `{ results: [{ studentId, name, phone, status, level, availableClasses, points }] }` |
-| `recepcion.fichaAlumno` | `{ studentId }` | `{ student, availableClasses, points, streak, packages, attendances }` |
-| `recepcion.crearAlumno` | `{ firstName, lastName, phone, email?, birthDate?, danceRole?, level?, referredBy?, dataConsent, acceptsWhatsapp, notes? }` | `{ studentId, pin, whatsappUrl }` |
-| `recepcion.venderPaquete` | `{ studentId, packageTypeId, amountPaid, paymentMethod, reference?, notes? }` | `{ packageId, paymentId, addedClasses, availableClasses, expiresOn, grantedPoints, whatsappUrl }` |
-| `recepcion.checkinManual` | `{ studentId, classId? }` | igual que `checkin.crear` |
-| `recepcion.anularAsistencia` | `{ attendanceId, reason }` | `{ ok, availableClasses }` |
-| `recepcion.congelarPaquete` | `{ packageId, days, reason? }` | `{ packageId, newExpiryDate }` |
-| `recepcion.salaEnVivo` | — | `{ danceClass, total, attendees: [{ attendanceId, studentId, name, time, method, consumptionType, alert, remainingClasses }] }` |
-| `recepcion.abrirClase` / `cerrarClase` | `{ classId }` | `{ classId, status }` |
-| `recepcion.aprobarCanje` | `{ redemptionId }` | `{ redemptionId, remainingBalance }` |
+| `frontDesk.searchStudent` | `{ query }` | `{ results: [{ studentId, name, phone, status, level, availableClasses, points }] }` |
+| `frontDesk.studentProfile` | `{ studentId }` | `{ student, availableClasses, points, streak, packages, attendances }` |
+| `frontDesk.createStudent` | `{ firstName, lastName, phone, email?, birthDate?, danceRole?, level?, referredBy?, dataConsent, acceptsWhatsapp, notes? }` | `{ studentId, pin, whatsappUrl }` |
+| `frontDesk.sellPackage` | `{ studentId, packageTypeId, amountPaid, paymentMethod, reference?, notes? }` | `{ packageId, paymentId, addedClasses, availableClasses, expiresOn, grantedPoints, whatsappUrl }` |
+| `frontDesk.manualCheckin` | `{ studentId, classId? }` | igual que `checkin.create` |
+| `frontDesk.voidAttendance` | `{ attendanceId, reason }` | `{ ok, availableClasses }` |
+| `frontDesk.freezePackage` | `{ packageId, days, reason? }` | `{ packageId, newExpiryDate }` |
+| `frontDesk.liveRoom` | — | `{ danceClass, total, attendees: [{ attendanceId, studentId, name, time, method, consumptionType, alert, remainingClasses }] }` |
+| `frontDesk.openClass` / `frontDesk.closeClass` | `{ classId }` | `{ classId, status }` |
+| `frontDesk.approveRedemption` | `{ redemptionId }` | `{ redemptionId, remainingBalance }` |
 
 `pin` solo se devuelve al crear el alumno, una única vez. No se almacena en
 claro ni se puede volver a consultar.
@@ -233,7 +233,7 @@ claro ni se puede volver a consultar.
 
 ### Puntos
 
-#### `puntos.catalogo`
+#### `loyalty.catalog`
 ```jsonc
 { "balance": 340,
   "tier": { "tier": "PLATA", "label": "Plata", "discount": 0.05,
@@ -247,12 +247,12 @@ claro ni se puede volver a consultar.
   ] }
 ```
 
-#### `puntos.movimientos`
+#### `loyalty.ledger`
 `{ "balance": 340, "movements": [ { "movementId", "date", "points", "reason",
 "description" } ] }` — `reason` usa el vocabulario almacenado
 (`ASISTENCIA`, `RACHA`, `COMPRA`, `CANJE`, …).
 
-#### `puntos.solicitarCanje`
+#### `loyalty.requestRedemption`
 `{ "rewardId": "PR-03" }` → `{ "redemptionId", "reward", "pointsCost", "message" }`.
 Crea el canje en `PENDIENTE`; lo aprueba recepción en el mostrador.
 
@@ -260,7 +260,7 @@ Crea el canje en `PENDIENTE`; lo aprueba recepción en el mostrador.
 
 ### Agenda
 
-`agenda.proximas` `{ "days": 7 }` → `{ "classes": [ …toClassDto… ] }`
+`schedule.upcoming` `{ "days": 7 }` → `{ "classes": [ …toClassDto… ] }`
 
 ---
 
@@ -280,11 +280,11 @@ Crea el canje en `PENDIENTE`; lo aprueba recepción en el mostrador.
                           "averageAttendees", "occupancy" } ] }
 ```
 
-#### `admin.alumnosEnRiesgo`
+#### `admin.studentsAtRisk`
 `{ "days": 21, "total": 8, "students": [ { "studentId", "name", "phone",
 "daysAbsent", "lastAttendance", "availableClasses", "whatsappUrl" } ] }`
 
-#### `admin.exportarContable`
+#### `admin.exportAccounting`
 `{ "month": "2026-07" }` → `{ "month", "total", "rows", "csv" }`.
 Cada fila: `paymentId, date, student, concept, packageId, amount,
 paymentMethod, reference, status`. Las cabeceras del CSV usan esos mismos
@@ -298,7 +298,7 @@ nombres en inglés.
   de `fetch` suelto en los componentes.
 - Latencia esperada 400–900 ms: cada acción necesita estado de carga visible.
   Para el check-in, usar actualización optimista con reversión si falla.
-- Cachear `alumno.resumen` 60 s en memoria; invalidar tras un check-in.
+- Cachear `student.summary` 60 s en memoria; invalidar tras un check-in.
 - Reintentar una sola vez ante error de red, nunca ante error de negocio.
 - El `apiKey` va en el bundle del frontend, así que **no es un secreto**: solo
   filtra tráfico casual. La autorización real la da el `token` y el rol.

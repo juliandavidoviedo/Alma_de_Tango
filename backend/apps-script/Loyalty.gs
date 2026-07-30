@@ -198,7 +198,7 @@ function pointsRequestRedemption(data, ctx) {
       aprobadoPor: ''
     });
 
-    log_('INFO', studentId, 'puntos.solicitarCanje', redemptionId + ' ' + reward.premioId);
+    log_('INFO', studentId, 'loyalty.requestRedemption', redemptionId + ' ' + reward.premioId);
     return {
       redemptionId: redemptionId,
       reward: reward.nombre,

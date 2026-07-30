@@ -58,7 +58,7 @@ Supabase** — este proyecto no la usa.
 > Crea también `src/lib/auth.tsx`: un `AuthProvider` con contexto que guarda el
 > perfil, expone `login(telefono, pin)`, `logout()`, y un componente
 > `<RutaProtegida rol="ALUMNO|RECEPCION|ADMIN">` que redirige si no cumple.
-> Al montar la app, llamar `auth.verificar` para rehidratar la sesión.
+> Al montar la app, llamar `auth.verify` para rehidratar la sesión.
 
 ---
 
@@ -84,7 +84,7 @@ Supabase** — este proyecto no la usa.
 
 ## Prompt 3 — Inicio del alumno *(la pantalla más importante)*
 
-> Ruta `/`. Una sola llamada: `alumno.resumen`.
+> Ruta `/`. Una sola llamada: `student.summary`.
 >
 > Jerarquía visual, de arriba abajo:
 >
@@ -125,7 +125,7 @@ Supabase** — este proyecto no la usa.
 > 6 casillas numéricas. Muchos celulares viejos no tienen cámara usable y esto
 > no puede ser un callejón sin salida.
 >
-> Al detectar o escribir el código, llamar `checkin.crear`.
+> Al detectar o escribir el código, llamar `checkin.create`.
 >
 > **Éxito:** transición a pantalla completa de confirmación, fondo dorado suave,
 > un check animado, "¡Listo, Marcela!", el nombre de la clase, y "Te quedan 4
@@ -148,15 +148,15 @@ Supabase** — este proyecto no la usa.
 > Ruta `/puntos`, dos pestañas.
 >
 > **Mi saldo:** tarjeta con el número de puntos, el nivel actual y la barra de
-> progreso. Debajo, el historial de movimientos (`puntos.movimientos`): fecha,
+> progreso. Debajo, el historial de movimientos (`loyalty.ledger`): fecha,
 > descripción, y el monto en verde si suma o vino si resta.
 >
-> **Premios:** grilla de tarjetas de `puntos.catalogo`. Cada una con nombre,
+> **Premios:** grilla de tarjetas de `loyalty.catalog`. Cada una con nombre,
 > descripción, costo en puntos y botón "Canjear". Si no alcanzan los puntos, el
 > botón queda deshabilitado y muestra cuántos faltan. Si el premio exige un
 > nivel superior, mostrar un candado con el nivel requerido.
 >
-> Al canjear: diálogo de confirmación → `puntos.solicitarCanje` → mensaje
+> Al canjear: diálogo de confirmación → `loyalty.requestRedemption` → mensaje
 > "Solicitud enviada. Muéstrale esta pantalla a recepción para reclamarlo",
 > con un código de canje grande y legible.
 
@@ -180,7 +180,7 @@ Supabase** — este proyecto no la usa.
 > - Izquierda: clase en curso, con botón grande "Abrir clase" / "Cerrar clase" y
 >   el **QR rotativo** en tamaño grande, con una barra que muestra los segundos
 >   hasta el próximo cambio y el código en dígitos debajo (para dictarlo).
->   Refrescar con `checkin.codigoActual` cada 30 s.
+>   Refrescar con `checkin.currentCode` cada 30 s.
 > - Centro: lista en vivo de quién ha marcado, con hora, nombre y saldo
 >   restante. Fila en rojo si marcó sin paquete. Auto-refresco cada 20 s.
 > - Derecha: buscador de alumnos, siempre enfocado al cargar. Al escribir 2+
@@ -212,13 +212,13 @@ Supabase** — este proyecto no la usa.
 > Cada tarjeta con la variación contra el mes anterior en verde o rojo.
 >
 > Debajo, dos secciones:
-> - **Alumnos en riesgo** (`admin.alumnosEnRiesgo`): tabla con nombre, días sin
+> - **Alumnos en riesgo** (`admin.studentsAtRisk`): tabla con nombre, días sin
 >   venir, clases que le sobran, y un botón de WhatsApp por fila con un mensaje
 >   cálido ya redactado.
 > - **Dashboard embebido**: un `<iframe>` a un reporte de Looker Studio, con la
 >   URL en una variable de entorno.
 >
-> Botón "Exportar mes" que llama `admin.exportarContable` y descarga un CSV.
+> Botón "Exportar mes" que llama `admin.exportAccounting` y descarga un CSV.
 
 ---
 

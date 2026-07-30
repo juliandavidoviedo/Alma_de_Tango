@@ -196,7 +196,7 @@ function authChangePin(data, ctx) {
 
     var salt = newSalt_();
     updateRow_(sheetName, record._row, { pinSalt: salt, pinHash: hashPin_(newPin, salt) });
-    log_('INFO', ctx.session.sub, 'auth.cambiarPin', 'ok');
+    log_('INFO', ctx.session.sub, 'auth.changePin', 'ok');
     return { ok: true };
   });
 }

@@ -105,7 +105,7 @@ function deskCreateStudent(data, ctx) {
       notas: data.notes || ''
     });
 
-    log_('INFO', ctx.session.sub, 'recepcion.crearAlumno', studentId);
+    log_('INFO', ctx.session.sub, 'frontDesk.createStudent', studentId);
 
     var message = '¡Bienvenid@ a Alma de Tango, ' + data.firstName + '! ' +
       'Ya puedes ver tus clases y puntos en nuestro portal. ' +
@@ -171,7 +171,7 @@ function deskSellPackage(data, ctx) {
     }
     payReferralIfDue_(student);
 
-    log_('INFO', ctx.session.sub, 'recepcion.venderPaquete',
+    log_('INFO', ctx.session.sub, 'frontDesk.sellPackage',
          packageId + ' ' + student.alumnoId + ' $' + amount);
 
     var balance = classBalance_(student.alumnoId);
@@ -259,7 +259,7 @@ function deskVoidAttendance(data, ctx) {
         { asistentes: Math.max(0, Number(danceClass.asistentes || 0) - 1) });
     }
 
-    log_('WARN', ctx.session.sub, 'recepcion.anularAsistencia',
+    log_('WARN', ctx.session.sub, 'frontDesk.voidAttendance',
          attendance.asistenciaId + ': ' + reason);
     return { ok: true, availableClasses: classBalance_(attendance.alumnoId) };
   });
@@ -285,7 +285,7 @@ function deskFreezePackage(data, ctx) {
              (data.reason || 'congelamiento')
     });
 
-    log_('INFO', ctx.session.sub, 'recepcion.congelarPaquete',
+    log_('INFO', ctx.session.sub, 'frontDesk.freezePackage',
          studentPackage.paqueteId + ' +' + days + 'd');
     return { packageId: studentPackage.paqueteId, newExpiryDate: newExpiry };
   });
@@ -371,7 +371,7 @@ function deskApproveRedemption(data, ctx) {
       aprobadoPor: ctx.session.sub
     });
 
-    log_('INFO', ctx.session.sub, 'recepcion.aprobarCanje', redemption.canjeId);
+    log_('INFO', ctx.session.sub, 'frontDesk.approveRedemption', redemption.canjeId);
     return {
       redemptionId: redemption.canjeId,
       remainingBalance: pointsBalance_(redemption.alumnoId)

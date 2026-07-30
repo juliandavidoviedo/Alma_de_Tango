@@ -154,7 +154,7 @@ function studentUpdateProfile(data, ctx) {
     if (!Object.keys(changes).length) return { ok: true };
 
     updateRow_('Alumnos', student._row, changes);
-    log_('INFO', ctx.session.sub, 'alumno.actualizarPerfil', changes);
+    log_('INFO', ctx.session.sub, 'student.updateProfile', changes);
     return { ok: true };
   });
 }

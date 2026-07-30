@@ -4,49 +4,50 @@
  * A single POST endpoint. The action is picked by the `action` field of the
  * body. It always answers HTTP 200; the real outcome travels in `ok`.
  *
- * Action names are public API and stay in Spanish.
+ * Action names are `domain.verb` in lowerCamelCase and are public API: renaming
+ * one is a breaking change for every client.
  */
 
 var ROUTES = {
   // auth
   'auth.login':               { fn: authLogin,          isPublic: true },
-  'auth.verificar':           { fn: authVerify,         roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
-  'auth.cambiarPin':          { fn: authChangePin,      roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
+  'auth.verify':           { fn: authVerify,         roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
+  'auth.changePin':          { fn: authChangePin,      roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
 
   // student
-  'alumno.resumen':           { fn: studentSummary,       roles: ['ALUMNO'] },
-  'alumno.historial':         { fn: studentHistory,       roles: ['ALUMNO'] },
-  'alumno.actualizarPerfil':  { fn: studentUpdateProfile, roles: ['ALUMNO'] },
+  'student.summary':           { fn: studentSummary,       roles: ['ALUMNO'] },
+  'student.history':         { fn: studentHistory,       roles: ['ALUMNO'] },
+  'student.updateProfile':  { fn: studentUpdateProfile, roles: ['ALUMNO'] },
 
   // check-in
-  'checkin.crear':            { fn: checkinCreate,      roles: ['ALUMNO'] },
-  'checkin.codigoActual':     { fn: checkinCurrentCode, roles: ['RECEPCION', 'ADMIN'] },
+  'checkin.create':            { fn: checkinCreate,      roles: ['ALUMNO'] },
+  'checkin.currentCode':     { fn: checkinCurrentCode, roles: ['RECEPCION', 'ADMIN'] },
 
   // loyalty
-  'puntos.catalogo':          { fn: pointsCatalog,            roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
-  'puntos.movimientos':       { fn: pointsLedger,             roles: ['ALUMNO'] },
-  'puntos.solicitarCanje':    { fn: pointsRequestRedemption,  roles: ['ALUMNO'] },
+  'loyalty.catalog':          { fn: pointsCatalog,            roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
+  'loyalty.ledger':       { fn: pointsLedger,             roles: ['ALUMNO'] },
+  'loyalty.requestRedemption':    { fn: pointsRequestRedemption,  roles: ['ALUMNO'] },
 
   // front desk
-  'recepcion.buscarAlumno':     { fn: deskSearchStudent,      roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.fichaAlumno':      { fn: deskStudentProfile,     roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.crearAlumno':      { fn: deskCreateStudent,      roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.venderPaquete':    { fn: deskSellPackage,        roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.checkinManual':    { fn: deskManualCheckin,      roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.anularAsistencia': { fn: deskVoidAttendance,     roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.congelarPaquete':  { fn: deskFreezePackage,      roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.salaEnVivo':       { fn: deskLiveRoom,           roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.abrirClase':       { fn: deskOpenClass,          roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.cerrarClase':      { fn: deskCloseClass,         roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.aprobarCanje':     { fn: deskApproveRedemption,  roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.searchStudent':     { fn: deskSearchStudent,      roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.studentProfile':      { fn: deskStudentProfile,     roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.createStudent':      { fn: deskCreateStudent,      roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.sellPackage':    { fn: deskSellPackage,        roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.manualCheckin':    { fn: deskManualCheckin,      roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.voidAttendance': { fn: deskVoidAttendance,     roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.freezePackage':  { fn: deskFreezePackage,      roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.liveRoom':       { fn: deskLiveRoom,           roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.openClass':       { fn: deskOpenClass,          roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.closeClass':      { fn: deskCloseClass,         roles: ['RECEPCION', 'ADMIN'] },
+  'frontDesk.approveRedemption':     { fn: deskApproveRedemption,  roles: ['RECEPCION', 'ADMIN'] },
 
   // admin
   'admin.kpis':               { fn: adminKpis,              roles: ['ADMIN'] },
-  'admin.alumnosEnRiesgo':    { fn: adminStudentsAtRisk,    roles: ['ADMIN', 'RECEPCION'] },
-  'admin.exportarContable':   { fn: adminExportAccounting,  roles: ['ADMIN'] },
+  'admin.studentsAtRisk':    { fn: adminStudentsAtRisk,    roles: ['ADMIN', 'RECEPCION'] },
+  'admin.exportAccounting':   { fn: adminExportAccounting,  roles: ['ADMIN'] },
 
   // shared
-  'agenda.proximas':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
+  'schedule.upcoming':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
 };
 
 function doPost(e) {
