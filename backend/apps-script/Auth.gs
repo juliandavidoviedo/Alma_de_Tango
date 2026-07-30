@@ -1,72 +1,74 @@
 /**
- * Auth.gs — login por teléfono + PIN y tokens de sesión firmados.
+ * Auth.gs — phone + PIN login and signed session tokens.
  *
- * El token es `payloadBase64.firmaHMAC`. No hay estado en servidor: la firma
- * garantiza integridad y el campo `exp` la vigencia. Cerrar sesión es borrar
- * el token en el cliente; para revocar de verdad, poner el alumno en BLOQUEADO.
+ * The token is `base64Payload.hmacSignature`. There is no server state: the
+ * signature guarantees integrity and the `exp` field the lifetime. Logging out
+ * is deleting the token client-side; to revoke for real, set the student to
+ * BLOQUEADO.
  */
 
 // -------------------------------------------------------------- tokens
 
-function emitirToken_(sujetoId, rol, nombre) {
-  var vigenciaMs = (rol === 'ALUMNO')
-    ? configNum_('VIGENCIA_TOKEN_DIAS_ALUMNO', 30) * 86400000
-    : configNum_('VIGENCIA_TOKEN_HORAS_STAFF', 12) * 3600000;
+function issueToken_(subjectId, role, name) {
+  var lifetimeMs = (role === 'ALUMNO')
+    ? configNumber_('VIGENCIA_TOKEN_DIAS_ALUMNO', 30) * 86400000
+    : configNumber_('VIGENCIA_TOKEN_HORAS_STAFF', 12) * 3600000;
 
   var payload = {
-    sub: sujetoId,
-    rol: rol,
-    nombre: nombre,
-    exp: Date.now() + vigenciaMs
+    sub: subjectId,
+    rol: role,
+    nombre: name,
+    exp: Date.now() + lifetimeMs
   };
-  var b64 = Utilities.base64EncodeWebSafe(JSON.stringify(payload));
-  var firma = hmac_(b64, config_('SECRETO_TOKEN'));
+  var encoded = Utilities.base64EncodeWebSafe(JSON.stringify(payload));
+  var signature = hmac_(encoded, config_('SECRETO_TOKEN'));
   return {
-    token: b64 + '.' + firma,
+    token: encoded + '.' + signature,
     expiraEn: Utilities.formatDate(new Date(payload.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
   };
 }
 
-function verificarToken_(token) {
-  if (!token) throw new ErrorApp('NO_AUTENTICADO', 'Debes iniciar sesión');
-  var partes = String(token).split('.');
-  if (partes.length !== 2) throw new ErrorApp('NO_AUTENTICADO', 'Sesión inválida');
+function verifyToken_(token) {
+  if (!token) throw new AppError('NO_AUTENTICADO', 'Debes iniciar sesión');
+  var parts = String(token).split('.');
+  if (parts.length !== 2) throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
 
-  var esperada = hmac_(partes[0], config_('SECRETO_TOKEN'));
-  if (!igualSeguro_(partes[1], esperada)) {
-    throw new ErrorApp('NO_AUTENTICADO', 'Sesión inválida');
+  var expected = hmac_(parts[0], config_('SECRETO_TOKEN'));
+  if (!safeEquals_(parts[1], expected)) {
+    throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
   }
 
   var payload;
   try {
     payload = JSON.parse(Utilities.newBlob(
-      Utilities.base64DecodeWebSafe(partes[0])).getDataAsString());
+      Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   } catch (e) {
-    throw new ErrorApp('NO_AUTENTICADO', 'Sesión inválida');
+    throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
   }
 
   if (!payload.exp || Date.now() > payload.exp) {
-    throw new ErrorApp('NO_AUTENTICADO', 'Tu sesión expiró, vuelve a entrar');
+    throw new AppError('NO_AUTENTICADO', 'Tu sesión expiró, vuelve a entrar');
   }
   return payload;
 }
 
-// -------------------------------------------------------------- PIN
+// -------------------------------------------------------------- pin
 
 function hashPin_(pin, salt) {
   return sha256_(String(pin) + '|' + String(salt));
 }
 
-function nuevoSalt_() {
+function newSalt_() {
   return Utilities.getUuid().replace(/-/g, '');
 }
 
-/** PIN numérico aleatorio, evitando secuencias obvias. */
-function generarPin_(digitos) {
-  var n = digitos || 4;
-  for (var intento = 0; intento < 20; intento++) {
-    var pin = '';
-    for (var i = 0; i < n; i++) pin += Math.floor(Math.random() * 10);
+/** Random numeric PIN, avoiding obvious sequences. */
+function generatePin_(digits) {
+  var length = digits || 4;
+  var pin = '';
+  for (var attempt = 0; attempt < 20; attempt++) {
+    pin = '';
+    for (var i = 0; i < length; i++) pin += Math.floor(Math.random() * 10);
     if (/^(\d)\1+$/.test(pin)) continue;          // 1111
     if (pin === '1234' || pin === '0000') continue;
     return pin;
@@ -74,123 +76,127 @@ function generarPin_(digitos) {
   return pin;
 }
 
-// -------------------------------------------------------------- intentos
+// -------------------------------------------------------------- attempts
 
-var MAX_INTENTOS = 5;
-var VENTANA_INTENTOS_MS = 15 * 60 * 1000;
+var MAX_ATTEMPTS = 5;
+var ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 
-function claveIntentos_(telefono) {
-  return 'intentos_' + telefono;
+function attemptsKey_(phone) {
+  return 'attempts_' + phone;
 }
 
-function registrarIntentoFallido_(telefono) {
+function recordFailedAttempt_(phone) {
   var cache = CacheService.getScriptCache();
-  var k = claveIntentos_(telefono);
-  var n = Number(cache.get(k) || 0) + 1;
-  cache.put(k, String(n), VENTANA_INTENTOS_MS / 1000);
-  return n;
+  var key = attemptsKey_(phone);
+  var count = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(count), ATTEMPT_WINDOW_MS / 1000);
+  return count;
 }
 
-function verificarBloqueo_(telefono) {
-  var n = Number(CacheService.getScriptCache().get(claveIntentos_(telefono)) || 0);
-  if (n >= MAX_INTENTOS) {
-    throw new ErrorApp('CUENTA_BLOQUEADA',
+function assertNotLocked_(phone) {
+  var count = Number(CacheService.getScriptCache().get(attemptsKey_(phone)) || 0);
+  if (count >= MAX_ATTEMPTS) {
+    throw new AppError('CUENTA_BLOQUEADA',
       'Demasiados intentos. Espera 15 minutos o pide ayuda en recepción');
   }
 }
 
-function limpiarIntentos_(telefono) {
-  CacheService.getScriptCache().remove(claveIntentos_(telefono));
+function clearAttempts_(phone) {
+  CacheService.getScriptCache().remove(attemptsKey_(phone));
 }
 
-// -------------------------------------------------------------- acciones
+// -------------------------------------------------------------- actions
 
 function authLogin(data) {
-  var telefono = String(data.telefono || '').replace(/\D/g, '');
+  var phone = String(data.telefono || '').replace(/\D/g, '');
   var pin = String(data.pin || '');
-  if (!telefono || !pin) {
-    throw new ErrorApp('DATOS_INVALIDOS', 'Faltan el teléfono o el PIN');
+  if (!phone || !pin) {
+    throw new AppError('DATOS_INVALIDOS', 'Faltan el teléfono o el PIN');
   }
 
-  verificarBloqueo_(telefono);
+  assertNotLocked_(phone);
 
-  // El staff manda sobre el padrón de alumnos: si el mismo teléfono está en
-  // ambas hojas, entra con el rol de mayor privilegio.
-  var usuario = buscarEn_('Usuarios', function (u) {
-    return String(u.telefono).replace(/\D/g, '') === telefono && u.activo === true;
+  // Staff outranks the student roster: if the same phone exists in both sheets,
+  // the higher-privilege role wins.
+  var staff = findIn_('Usuarios', function (u) {
+    return String(u.telefono).replace(/\D/g, '') === phone && u.activo === true;
   });
 
-  var registro, rol, id, nombre;
-  if (usuario) {
-    registro = usuario; rol = String(usuario.rol).toUpperCase();
-    id = usuario.usuarioId; nombre = usuario.nombre;
+  var record, role, id, name;
+  if (staff) {
+    record = staff; role = String(staff.rol).toUpperCase();
+    id = staff.usuarioId; name = staff.nombre;
   } else {
-    var alumno = buscarEn_('Alumnos', function (a) {
-      return String(a.telefono).replace(/\D/g, '') === telefono;
+    var student = findIn_('Alumnos', function (a) {
+      return String(a.telefono).replace(/\D/g, '') === phone;
     });
-    if (!alumno) {
-      registrarIntentoFallido_(telefono);
-      throw new ErrorApp('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
+    if (!student) {
+      recordFailedAttempt_(phone);
+      throw new AppError('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
     }
-    if (String(alumno.estado).toUpperCase() === 'BLOQUEADO') {
-      throw new ErrorApp('CUENTA_BLOQUEADA', 'Tu cuenta está bloqueada, habla con recepción');
+    if (String(student.estado).toUpperCase() === 'BLOQUEADO') {
+      throw new AppError('CUENTA_BLOQUEADA', 'Tu cuenta está bloqueada, habla con recepción');
     }
-    registro = alumno; rol = 'ALUMNO';
-    id = alumno.alumnoId; nombre = alumno.nombre;
+    record = student; role = 'ALUMNO';
+    id = student.alumnoId; name = student.nombre;
   }
 
-  if (!registro.pinHash || !igualSeguro_(hashPin_(pin, registro.pinSalt), registro.pinHash)) {
-    var n = registrarIntentoFallido_(telefono);
-    log_('WARN', id, 'auth.login', 'PIN incorrecto, intento ' + n);
-    throw new ErrorApp('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
+  if (!record.pinHash || !safeEquals_(hashPin_(pin, record.pinSalt), record.pinHash)) {
+    var attempts = recordFailedAttempt_(phone);
+    log_('WARN', id, 'auth.login', 'Wrong PIN, attempt ' + attempts);
+    throw new AppError('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
   }
 
-  limpiarIntentos_(telefono);
-  var t = emitirToken_(id, rol, nombre);
+  clearAttempts_(phone);
+  var issued = issueToken_(id, role, name);
   log_('INFO', id, 'auth.login', 'ok');
 
   return {
-    token: t.token,
-    expiraEn: t.expiraEn,
+    token: issued.token,
+    expiraEn: issued.expiraEn,
     perfil: {
       id: id,
-      alumnoId: rol === 'ALUMNO' ? id : null,
-      nombre: nombre,
-      apellido: registro.apellido || '',
-      rol: rol
+      alumnoId: role === 'ALUMNO' ? id : null,
+      nombre: name,
+      apellido: record.apellido || '',
+      rol: role
     }
   };
 }
 
-function authVerificar(data, ctx) {
+function authVerify(data, ctx) {
   return {
-    perfil: { id: ctx.sesion.sub, alumnoId: ctx.sesion.rol === 'ALUMNO' ? ctx.sesion.sub : null,
-              nombre: ctx.sesion.nombre, rol: ctx.sesion.rol },
-    expiraEn: Utilities.formatDate(new Date(ctx.sesion.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
+    perfil: {
+      id: ctx.session.sub,
+      alumnoId: ctx.session.rol === 'ALUMNO' ? ctx.session.sub : null,
+      nombre: ctx.session.nombre,
+      rol: ctx.session.rol
+    },
+    expiraEn: Utilities.formatDate(new Date(ctx.session.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
   };
 }
 
-function authCambiarPin(data, ctx) {
-  var nuevo = String(data.pinNuevo || '');
-  var esAlumno = ctx.sesion.rol === 'ALUMNO';
-  var largo = esAlumno ? 4 : 6;
-  if (!new RegExp('^\\d{' + largo + '}$').test(nuevo)) {
-    throw new ErrorApp('DATOS_INVALIDOS', 'El PIN debe tener ' + largo + ' dígitos');
+function authChangePin(data, ctx) {
+  var newPin = String(data.pinNuevo || '');
+  var isStudent = ctx.session.rol === 'ALUMNO';
+  var length = isStudent ? 4 : 6;
+  if (!new RegExp('^\\d{' + length + '}$').test(newPin)) {
+    throw new AppError('DATOS_INVALIDOS', 'El PIN debe tener ' + length + ' dígitos');
   }
 
-  return conLock_(function () {
-    var hoja = esAlumno ? 'Alumnos' : 'Usuarios';
-    var campoId = esAlumno ? 'alumnoId' : 'usuarioId';
-    var reg = buscarEn_(hoja, function (f) { return f[campoId] === ctx.sesion.sub; });
-    if (!reg) throw new ErrorApp('NO_ENCONTRADO', 'Usuario no encontrado');
+  return withLock_(function () {
+    var sheetName = isStudent ? 'Alumnos' : 'Usuarios';
+    var idColumn = isStudent ? 'alumnoId' : 'usuarioId';
+    var record = findIn_(sheetName, function (row) { return row[idColumn] === ctx.session.sub; });
+    if (!record) throw new AppError('NO_ENCONTRADO', 'Usuario no encontrado');
 
-    if (!igualSeguro_(hashPin_(String(data.pinActual || ''), reg.pinSalt), reg.pinHash)) {
-      throw new ErrorApp('CREDENCIAL_INVALIDA', 'El PIN actual no es correcto');
+    if (!safeEquals_(hashPin_(String(data.pinActual || ''), record.pinSalt), record.pinHash)) {
+      throw new AppError('CREDENCIAL_INVALIDA', 'El PIN actual no es correcto');
     }
 
-    var salt = nuevoSalt_();
-    actualizarFila_(hoja, reg._fila, { pinSalt: salt, pinHash: hashPin_(nuevo, salt) });
-    log_('INFO', ctx.sesion.sub, 'auth.cambiarPin', 'ok');
+    var salt = newSalt_();
+    updateRow_(sheetName, record._row, { pinSalt: salt, pinHash: hashPin_(newPin, salt) });
+    log_('INFO', ctx.session.sub, 'auth.cambiarPin', 'ok');
     return { ok: true };
   });
 }

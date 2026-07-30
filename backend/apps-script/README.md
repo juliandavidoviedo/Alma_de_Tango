@@ -10,12 +10,34 @@ API JSON sobre el spreadsheet de Alma de Tango.
 | `Code.gs` | `doPost`, router de acciones, respuesta uniforme |
 | `Lib.gs` | acceso a hojas por nombre de columna, IDs, config, log |
 | `Auth.gs` | login por teléfono + PIN, tokens HMAC, roles |
-| `Alumnos.gs` | resumen, historial, perfil |
-| `Checkin.gs` | código rotativo tipo TOTP y registro de asistencia |
-| `Puntos.gs` | acumulación, niveles, catálogo y canjes |
-| `Recepcion.gs` | alta de alumnos, venta, correcciones, sala en vivo |
+| `Students.gs` | resumen, historial, perfil |
+| `CheckIn.gs` | código rotativo tipo TOTP y registro de asistencia |
+| `Loyalty.gs` | acumulación, niveles, catálogo y canjes |
+| `FrontDesk.gs` | alta de alumnos, venta, correcciones, sala en vivo |
 | `Admin.gs` | KPIs, riesgo de fuga, exportación contable |
 | `Triggers.gs` | generación de clases, cierre mensual, alertas, respaldo |
+
+## Convención de idioma
+
+**Código en inglés, datos y usuario en español.**
+
+| Capa | Idioma | Ejemplo |
+|---|---|---|
+| Funciones, variables, constantes, comentarios | inglés | `recordAttendance_`, `classBalance_` |
+| Nombres de archivo | inglés | `FrontDesk.gs` |
+| Nombres de hoja y de columna | español | `Alumnos`, `clasesUsadas` |
+| Valores de enum en las hojas | español | `ACTIVO`, `SIN_PAQUETE` |
+| Claves de `Config` | español | `PUNTOS_POR_ASISTENCIA` |
+| Nombres de acción del API | español | `checkin.crear` |
+| Campos de respuesta del API | español | `clasesDisponibles` |
+| Códigos de error | español | `SALDO_INSUFICIENTE` |
+| Mensajes al usuario | español | `'Te quedan 4 clases'` |
+
+Las tres últimas filas son **contrato público**. Cambiarlas exige documentar el
+impacto y un plan de migración antes de tocar el código.
+
+Un objeto literal puede mezclar ambos idiomas cuando mapea a una hoja: la clave
+es el nombre de la columna (español), el valor viene de una variable en inglés.
 
 ## Instalación
 

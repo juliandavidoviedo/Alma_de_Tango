@@ -1,253 +1,257 @@
 /**
- * Lib.gs — acceso a hojas, configuración, IDs y utilidades.
+ * Lib.gs — sheet access, configuration, IDs and shared utilities.
  *
- * Todas las hojas se leen por NOMBRE de columna, nunca por índice, para que
- * recepción pueda reordenar columnas sin romper el backend.
+ * Sheets are always read by COLUMN NAME, never by index, so the front desk can
+ * reorder columns without breaking the backend.
+ *
+ * Sheet names, column names and enum values stay in Spanish: they are data the
+ * academy reads and edits by hand, not code.
  */
 
 var TZ = 'America/Bogota';
 
-// ---------------------------------------------------------------- hojas
+// ---------------------------------------------------------------- sheets
 
-function ss_() {
+function spreadsheet_() {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
 
-function hoja_(nombre) {
-  var h = ss_().getSheetByName(nombre);
-  if (!h) throw new ErrorApp('NO_ENCONTRADO', 'No existe la hoja ' + nombre);
-  return h;
+function sheet_(name) {
+  var s = spreadsheet_().getSheetByName(name);
+  if (!s) throw new AppError('NO_ENCONTRADO', 'No existe la hoja ' + name);
+  return s;
 }
 
-/** Encabezados de una hoja como { nombreColumna: indice0 }. */
-function encabezados_(nombre) {
-  var h = hoja_(nombre);
-  var fila = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0];
-  var mapa = {};
-  for (var i = 0; i < fila.length; i++) {
-    var k = String(fila[i]).trim();
-    if (k) mapa[k] = i;
+/** Header row of a sheet as { columnName: zeroBasedIndex }. */
+function headers_(name) {
+  var s = sheet_(name);
+  var row = s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0];
+  var map = {};
+  for (var i = 0; i < row.length; i++) {
+    var key = String(row[i]).trim();
+    if (key) map[key] = i;
   }
-  return mapa;
+  return map;
 }
 
 /**
- * Lee toda una hoja como arreglo de objetos.
- * Cada objeto lleva `_fila` con su número de fila real (1-based) para poder
- * escribir de vuelta sin volver a buscar.
+ * Reads a whole sheet as an array of objects.
+ * Each object carries `_row` with its real 1-based row number, so it can be
+ * written back without searching again.
  */
-function leerTabla_(nombre) {
-  var h = hoja_(nombre);
-  var ultimaFila = h.getLastRow();
-  if (ultimaFila < 2) return [];
-  var cols = h.getLastColumn();
-  var datos = h.getRange(1, 1, ultimaFila, cols).getValues();
-  var cab = datos[0].map(function (c) { return String(c).trim(); });
+function readTable_(name) {
+  var s = sheet_(name);
+  var lastRow = s.getLastRow();
+  if (lastRow < 2) return [];
+  var lastColumn = s.getLastColumn();
+  var values = s.getRange(1, 1, lastRow, lastColumn).getValues();
+  var header = values[0].map(function (c) { return String(c).trim(); });
   var out = [];
-  for (var r = 1; r < datos.length; r++) {
-    var obj = { _fila: r + 1 };
-    var vacia = true;
-    for (var c = 0; c < cab.length; c++) {
-      if (!cab[c]) continue;
-      obj[cab[c]] = datos[r][c];
-      if (datos[r][c] !== '' && datos[r][c] !== null) vacia = false;
+  for (var r = 1; r < values.length; r++) {
+    var item = { _row: r + 1 };
+    var isEmpty = true;
+    for (var c = 0; c < header.length; c++) {
+      if (!header[c]) continue;
+      item[header[c]] = values[r][c];
+      if (values[r][c] !== '' && values[r][c] !== null) isEmpty = false;
     }
-    if (!vacia) out.push(obj);
+    if (!isEmpty) out.push(item);
   }
   return out;
 }
 
-/** Primer registro que cumple el predicado, o null. */
-function buscarEn_(nombreHoja, pred) {
-  var filas = leerTabla_(nombreHoja);
-  for (var i = 0; i < filas.length; i++) if (pred(filas[i])) return filas[i];
+/** First record matching the predicate, or null. */
+function findIn_(sheetName, predicate) {
+  var rows = readTable_(sheetName);
+  for (var i = 0; i < rows.length; i++) if (predicate(rows[i])) return rows[i];
   return null;
 }
 
-/** Agrega una fila a partir de un objeto { columna: valor }. */
-function agregarFila_(nombreHoja, obj) {
-  var h = hoja_(nombreHoja);
-  var cab = encabezados_(nombreHoja);
-  var fila = new Array(h.getLastColumn()).fill('');
-  for (var k in obj) {
-    if (k in cab) fila[cab[k]] = obj[k];
+/** Appends a row from a { columnName: value } object. */
+function appendRow_(sheetName, item) {
+  var s = sheet_(sheetName);
+  var header = headers_(sheetName);
+  var row = new Array(s.getLastColumn()).fill('');
+  for (var key in item) {
+    if (key in header) row[header[key]] = item[key];
   }
-  h.appendRow(fila);
-  return h.getLastRow();
+  s.appendRow(row);
+  return s.getLastRow();
 }
 
-/** Actualiza celdas puntuales de una fila existente. */
-function actualizarFila_(nombreHoja, numeroFila, cambios) {
-  var h = hoja_(nombreHoja);
-  var cab = encabezados_(nombreHoja);
-  for (var k in cambios) {
-    if (!(k in cab)) continue;
-    h.getRange(numeroFila, cab[k] + 1).setValue(cambios[k]);
+/** Updates individual cells of an existing row. */
+function updateRow_(sheetName, rowNumber, changes) {
+  var s = sheet_(sheetName);
+  var header = headers_(sheetName);
+  for (var key in changes) {
+    if (!(key in header)) continue;
+    s.getRange(rowNumber, header[key] + 1).setValue(changes[key]);
   }
 }
 
 // ---------------------------------------------------------------- config
 
-var _configCache = null;
+var configCache_ = null;
 
-function config_(clave, porDefecto) {
-  if (!_configCache) {
-    _configCache = {};
-    leerTabla_('Config').forEach(function (f) {
-      _configCache[String(f.clave).trim()] = f.valor;
+function config_(key, fallback) {
+  if (!configCache_) {
+    configCache_ = {};
+    readTable_('Config').forEach(function (row) {
+      configCache_[String(row.clave).trim()] = row.valor;
     });
   }
-  var v = _configCache[clave];
-  if (v === undefined || v === '') {
-    if (porDefecto === undefined) {
-      throw new ErrorApp('DATOS_INVALIDOS', 'Falta la clave de Config: ' + clave);
+  var value = configCache_[key];
+  if (value === undefined || value === '') {
+    if (fallback === undefined) {
+      throw new AppError('DATOS_INVALIDOS', 'Falta la clave de Config: ' + key);
     }
-    return porDefecto;
+    return fallback;
   }
-  return v;
+  return value;
 }
 
-function configNum_(clave, porDefecto) {
-  return Number(config_(clave, porDefecto));
+function configNumber_(key, fallback) {
+  return Number(config_(key, fallback));
 }
 
-// ---------------------------------------------------------------- IDs
+// ---------------------------------------------------------------- ids
 
 /**
- * Genera el siguiente ID con prefijo, leyendo el máximo actual de la columna.
- * Debe llamarse siempre dentro del lock de escritura.
+ * Generates the next prefixed ID by reading the current maximum in a column.
+ * Must always be called inside the write lock.
  */
-function siguienteId_(nombreHoja, columna, prefijo, ancho) {
+function nextId_(sheetName, column, prefix, width) {
   var max = 0;
-  leerTabla_(nombreHoja).forEach(function (f) {
-    var v = String(f[columna] || '');
-    var m = v.match(/(\d+)$/);
-    if (m) max = Math.max(max, parseInt(m[1], 10));
+  readTable_(sheetName).forEach(function (row) {
+    var value = String(row[column] || '');
+    var match = value.match(/(\d+)$/);
+    if (match) max = Math.max(max, parseInt(match[1], 10));
   });
   var n = String(max + 1);
-  while (n.length < (ancho || 4)) n = '0' + n;
-  return prefijo + n;
+  while (n.length < (width || 4)) n = '0' + n;
+  return prefix + n;
 }
 
-// ---------------------------------------------------------------- fechas
+// ---------------------------------------------------------------- dates
 
-function ahora_() {
+function now_() {
   return new Date();
 }
 
-function isoAhora_() {
-  return Utilities.formatDate(ahora_(), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
+function nowIso_() {
+  return Utilities.formatDate(now_(), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
 }
 
-function hoyISO_() {
-  return Utilities.formatDate(ahora_(), TZ, 'yyyy-MM-dd');
+function todayIso_() {
+  return Utilities.formatDate(now_(), TZ, 'yyyy-MM-dd');
 }
 
-function fechaISO_(d) {
-  if (!d) return '';
-  if (typeof d === 'string') return d.substring(0, 10);
-  return Utilities.formatDate(new Date(d), TZ, 'yyyy-MM-dd');
+function dateIso_(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value.substring(0, 10);
+  return Utilities.formatDate(new Date(value), TZ, 'yyyy-MM-dd');
 }
 
-function aFecha_(v) {
-  if (v instanceof Date) return v;
-  if (!v) return null;
-  var s = String(v).substring(0, 10);
-  var p = s.split('-');
-  if (p.length !== 3) return null;
-  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+function toDate_(value) {
+  if (value instanceof Date) return value;
+  if (!value) return null;
+  var text = String(value).substring(0, 10);
+  var parts = text.split('-');
+  if (parts.length !== 3) return null;
+  return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
 }
 
-function diasEntre_(a, b) {
-  var d1 = aFecha_(a), d2 = aFecha_(b);
-  if (!d1 || !d2) return null;
-  return Math.round((d2.getTime() - d1.getTime()) / 86400000);
+function daysBetween_(from, to) {
+  var a = toDate_(from), b = toDate_(to);
+  if (!a || !b) return null;
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
-function sumarDias_(fecha, dias) {
-  var d = aFecha_(fecha);
-  d.setDate(d.getDate() + dias);
-  return fechaISO_(d);
+function addDays_(date, days) {
+  var d = toDate_(date);
+  d.setDate(d.getDate() + days);
+  return dateIso_(d);
 }
 
-/** Minutos transcurridos hoy, en zona Bogotá. */
-function minutosDelDia_(d) {
-  var s = Utilities.formatDate(d || ahora_(), TZ, 'HH:mm');
-  var p = s.split(':');
-  return Number(p[0]) * 60 + Number(p[1]);
+/** Minutes elapsed today, in Bogota time. */
+function minutesOfDay_(date) {
+  var text = Utilities.formatDate(date || now_(), TZ, 'HH:mm');
+  var parts = text.split(':');
+  return Number(parts[0]) * 60 + Number(parts[1]);
 }
 
-/** Convierte un valor de celda de hora ("19:00" o Date) a minutos del día. */
-function horaAMinutos_(v) {
-  if (v instanceof Date) {
-    return v.getHours() * 60 + v.getMinutes();
+/** Converts a time cell value ("19:00" or Date) to minutes of the day. */
+function timeToMinutes_(value) {
+  if (value instanceof Date) {
+    return value.getHours() * 60 + value.getMinutes();
   }
-  var p = String(v).trim().split(':');
-  if (p.length < 2) return null;
-  return Number(p[0]) * 60 + Number(p[1]);
+  var parts = String(value).trim().split(':');
+  if (parts.length < 2) return null;
+  return Number(parts[0]) * 60 + Number(parts[1]);
 }
 
-// ---------------------------------------------------------------- cripto
+// ---------------------------------------------------------------- crypto
 
-function sha256_(texto) {
+function sha256_(text) {
   var bytes = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256, texto, Utilities.Charset.UTF_8);
+    Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
   return bytes.map(function (b) {
     return ('0' + (b & 0xff).toString(16)).slice(-2);
   }).join('');
 }
 
-function hmac_(texto, clave) {
-  var bytes = Utilities.computeHmacSha256Signature(texto, clave);
+function hmac_(text, key) {
+  var bytes = Utilities.computeHmacSha256Signature(text, key);
   return bytes.map(function (b) {
     return ('0' + (b & 0xff).toString(16)).slice(-2);
   }).join('');
 }
 
-/** Comparación en tiempo constante, para no filtrar información por timing. */
-function igualSeguro_(a, b) {
+/** Constant-time comparison, so nothing leaks through timing. */
+function safeEquals_(a, b) {
   a = String(a); b = String(b);
   if (a.length !== b.length) return false;
-  var dif = 0;
-  for (var i = 0; i < a.length; i++) dif |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return dif === 0;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
-// ---------------------------------------------------------------- errores
+// ---------------------------------------------------------------- errors
 
-function ErrorApp(codigo, mensaje) {
-  this.codigo = codigo;
-  this.mensaje = mensaje || codigo;
-  this.esErrorApp = true;
+/** `code` is part of the public API contract and stays in Spanish for now. */
+function AppError(code, message) {
+  this.codigo = code;
+  this.mensaje = message || code;
+  this.isAppError = true;
 }
 
 // ---------------------------------------------------------------- log
 
-function log_(nivel, usuario, accion, detalle) {
+function log_(level, user, action, detail) {
   try {
-    agregarFila_('Log', {
-      timestamp: isoAhora_(),
-      nivel: nivel,
-      usuario: usuario || '',
-      accion: accion || '',
-      detalle: typeof detalle === 'string' ? detalle : JSON.stringify(detalle || {})
+    appendRow_('Log', {
+      timestamp: nowIso_(),
+      nivel: level,
+      usuario: user || '',
+      accion: action || '',
+      detalle: typeof detail === 'string' ? detail : JSON.stringify(detail || {})
     });
   } catch (e) {
-    // Nunca dejar que un fallo de bitácora tumbe la operación real.
-    console.error('log_ falló: ' + e);
+    // A logging failure must never take down the real operation.
+    console.error('log_ failed: ' + e);
   }
 }
 
 // ---------------------------------------------------------------- lock
 
-/** Ejecuta fn con el lock del script tomado. Toda escritura pasa por acá. */
-function conLock_(fn) {
+/** Runs fn holding the script lock. Every write goes through here. */
+function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) {
-    throw new ErrorApp('DATOS_INVALIDOS', 'El sistema está ocupado, intenta de nuevo');
+    throw new AppError('DATOS_INVALIDOS', 'El sistema está ocupado, intenta de nuevo');
   }
   try {
-    _configCache = null; // recargar config dentro de la sección crítica
+    configCache_ = null; // reload config inside the critical section
     return fn();
   } finally {
     lock.releaseLock();

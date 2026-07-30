@@ -1,81 +1,83 @@
 /**
- * Code.gs — punto de entrada y enrutador.
+ * Code.gs — entry point and router.
  *
- * Un solo endpoint POST. La acción se elige con el campo `action` del cuerpo.
- * Siempre responde HTTP 200; el resultado real va en `ok`.
+ * A single POST endpoint. The action is picked by the `action` field of the
+ * body. It always answers HTTP 200; the real outcome travels in `ok`.
+ *
+ * Action names are public API and stay in Spanish.
  */
 
-var RUTAS = {
+var ROUTES = {
   // auth
-  'auth.login':               { fn: authLogin,            publico: true },
-  'auth.verificar':           { fn: authVerificar,        roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
-  'auth.cambiarPin':          { fn: authCambiarPin,       roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
+  'auth.login':               { fn: authLogin,          isPublic: true },
+  'auth.verificar':           { fn: authVerify,         roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
+  'auth.cambiarPin':          { fn: authChangePin,      roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
 
-  // alumno
-  'alumno.resumen':           { fn: alumnoResumen,        roles: ['ALUMNO'] },
-  'alumno.historial':         { fn: alumnoHistorial,      roles: ['ALUMNO'] },
-  'alumno.actualizarPerfil':  { fn: alumnoActualizarPerfil, roles: ['ALUMNO'] },
+  // student
+  'alumno.resumen':           { fn: studentSummary,       roles: ['ALUMNO'] },
+  'alumno.historial':         { fn: studentHistory,       roles: ['ALUMNO'] },
+  'alumno.actualizarPerfil':  { fn: studentUpdateProfile, roles: ['ALUMNO'] },
 
   // check-in
-  'checkin.crear':            { fn: checkinCrear,         roles: ['ALUMNO'] },
-  'checkin.codigoActual':     { fn: checkinCodigoActual,  roles: ['RECEPCION', 'ADMIN'] },
+  'checkin.crear':            { fn: checkinCreate,      roles: ['ALUMNO'] },
+  'checkin.codigoActual':     { fn: checkinCurrentCode, roles: ['RECEPCION', 'ADMIN'] },
 
-  // puntos
-  'puntos.catalogo':          { fn: puntosCatalogo,       roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
-  'puntos.movimientos':       { fn: puntosMovimientos,    roles: ['ALUMNO'] },
-  'puntos.solicitarCanje':    { fn: puntosSolicitarCanje, roles: ['ALUMNO'] },
+  // loyalty
+  'puntos.catalogo':          { fn: pointsCatalog,            roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
+  'puntos.movimientos':       { fn: pointsLedger,             roles: ['ALUMNO'] },
+  'puntos.solicitarCanje':    { fn: pointsRequestRedemption,  roles: ['ALUMNO'] },
 
-  // recepción
-  'recepcion.buscarAlumno':   { fn: recBuscarAlumno,      roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.fichaAlumno':    { fn: recFichaAlumno,       roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.crearAlumno':    { fn: recCrearAlumno,       roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.venderPaquete':  { fn: recVenderPaquete,     roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.checkinManual':  { fn: recCheckinManual,     roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.anularAsistencia': { fn: recAnularAsistencia, roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.congelarPaquete': { fn: recCongelarPaquete,  roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.salaEnVivo':     { fn: recSalaEnVivo,        roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.abrirClase':     { fn: recAbrirClase,        roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.cerrarClase':    { fn: recCerrarClase,       roles: ['RECEPCION', 'ADMIN'] },
-  'recepcion.aprobarCanje':   { fn: recAprobarCanje,      roles: ['RECEPCION', 'ADMIN'] },
+  // front desk
+  'recepcion.buscarAlumno':     { fn: deskSearchStudent,      roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.fichaAlumno':      { fn: deskStudentProfile,     roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.crearAlumno':      { fn: deskCreateStudent,      roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.venderPaquete':    { fn: deskSellPackage,        roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.checkinManual':    { fn: deskManualCheckin,      roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.anularAsistencia': { fn: deskVoidAttendance,     roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.congelarPaquete':  { fn: deskFreezePackage,      roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.salaEnVivo':       { fn: deskLiveRoom,           roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.abrirClase':       { fn: deskOpenClass,          roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.cerrarClase':      { fn: deskCloseClass,         roles: ['RECEPCION', 'ADMIN'] },
+  'recepcion.aprobarCanje':     { fn: deskApproveRedemption,  roles: ['RECEPCION', 'ADMIN'] },
 
   // admin
-  'admin.kpis':               { fn: adminKpis,            roles: ['ADMIN'] },
-  'admin.alumnosEnRiesgo':    { fn: adminAlumnosEnRiesgo, roles: ['ADMIN', 'RECEPCION'] },
-  'admin.exportarContable':   { fn: adminExportarContable, roles: ['ADMIN'] },
+  'admin.kpis':               { fn: adminKpis,              roles: ['ADMIN'] },
+  'admin.alumnosEnRiesgo':    { fn: adminStudentsAtRisk,    roles: ['ADMIN', 'RECEPCION'] },
+  'admin.exportarContable':   { fn: adminExportAccounting,  roles: ['ADMIN'] },
 
-  // común
-  'agenda.proximas':          { fn: agendaProximas,       roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
+  // shared
+  'agenda.proximas':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
 };
 
 function doPost(e) {
-  var accion = '(desconocida)';
+  var action = '(unknown)';
   try {
-    var cuerpo = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    accion = cuerpo.action || '';
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    action = body.action || '';
 
-    if (!igualSeguro_(cuerpo.apiKey || '', config_('API_KEY'))) {
-      throw new ErrorApp('API_KEY_INVALIDA', 'Clave de API inválida');
+    if (!safeEquals_(body.apiKey || '', config_('API_KEY'))) {
+      throw new AppError('API_KEY_INVALIDA', 'Clave de API inválida');
     }
 
-    var ruta = RUTAS[accion];
-    if (!ruta) throw new ErrorApp('NO_ENCONTRADO', 'Acción desconocida: ' + accion);
+    var route = ROUTES[action];
+    if (!route) throw new AppError('NO_ENCONTRADO', 'Acción desconocida: ' + action);
 
-    var ctx = { sesion: null };
-    if (!ruta.publico) {
-      ctx.sesion = verificarToken_(cuerpo.token);
-      if (ruta.roles.indexOf(ctx.sesion.rol) === -1) {
-        throw new ErrorApp('SIN_PERMISO', 'Tu usuario no puede hacer esta acción');
+    var ctx = { session: null };
+    if (!route.isPublic) {
+      ctx.session = verifyToken_(body.token);
+      if (route.roles.indexOf(ctx.session.rol) === -1) {
+        throw new AppError('SIN_PERMISO', 'Tu usuario no puede hacer esta acción');
       }
     }
 
-    return responder_({ ok: true, data: ruta.fn(cuerpo.data || {}, ctx) });
+    return respond_({ ok: true, data: route.fn(body.data || {}, ctx) });
 
   } catch (err) {
-    if (err && err.esErrorApp) {
-      return responder_({ ok: false, error: { codigo: err.codigo, mensaje: err.mensaje } });
+    if (err && err.isAppError) {
+      return respond_({ ok: false, error: { codigo: err.codigo, mensaje: err.mensaje } });
     }
-    log_('ERROR', '', accion, String(err && err.stack || err));
-    return responder_({
+    log_('ERROR', '', action, String(err && err.stack || err));
+    return respond_({
       ok: false,
       error: { codigo: 'ERROR_INTERNO', mensaje: 'Ocurrió un error inesperado' }
     });
@@ -83,14 +85,14 @@ function doPost(e) {
 }
 
 /**
- * GET solo sirve para verificar que la implementación está viva. No expone datos.
+ * GET only proves the deployment is alive. It exposes no data.
  */
 function doGet() {
-  return responder_({ ok: true, data: { servicio: 'alma-de-tango-crm', hora: isoAhora_() } });
+  return respond_({ ok: true, data: { servicio: 'alma-platform', hora: nowIso_() } });
 }
 
-function responder_(obj) {
+function respond_(payload) {
   return ContentService
-    .createTextOutput(JSON.stringify(obj))
+    .createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
 }
