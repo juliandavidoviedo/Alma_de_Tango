@@ -64,13 +64,13 @@ function tierOf_(studentId) {
     else { next = TIERS[i]; break; }
   }
   return {
-    nivel: current.name,
-    etiqueta: current.label,
-    descuento: current.discount,
-    acumulado12m: earned,
-    siguienteNivel: next ? next.label : null,
-    puntosParaSiguiente: next ? next.threshold - earned : 0,
-    progreso: next
+    tier: current.name,
+    label: current.label,
+    discount: current.discount,
+    earnedLast12Months: earned,
+    nextTier: next ? next.label : null,
+    pointsToNext: next ? next.threshold - earned : 0,
+    progress: next
       ? Math.round(((earned - current.threshold) / (next.threshold - current.threshold)) * 100)
       : 100
   };
@@ -126,56 +126,36 @@ function evaluateStreak_(studentId) {
 
   grantPoints_(studentId, milestone.points, 'RACHA', reference,
                milestone.weeks + ' semanas seguidas bailando');
+  // `type` mirrors the stored `motivo` vocabulary, so it stays RACHA.
   return {
-    tipo: 'RACHA',
-    puntos: milestone.points,
-    mensaje: '¡' + milestone.weeks + ' semanas seguidas! +' + milestone.points + ' puntos'
+    type: 'RACHA',
+    points: milestone.points,
+    message: '¡' + milestone.weeks + ' semanas seguidas! +' + milestone.points + ' puntos'
   };
 }
 
 // -------------------------------------------------------------- actions
 
 function pointsCatalog(data, ctx) {
-  var studentId = ctx.session.rol === 'ALUMNO' ? ctx.session.sub : data.alumnoId;
+  var studentId = ctx.session.role === 'ALUMNO' ? ctx.session.sub : data.studentId;
   var tier = tierOf_(studentId);
   var balance = pointsBalance_(studentId);
   var tierOrder = TIERS.map(function (t) { return t.name; });
 
   var rewards = readTable_('Premios')
     .filter(function (p) { return p.activo === true; })
-    .map(function (p) {
-      var minTier = String(p.nivelMinimo || 'BRONCE').toUpperCase();
-      return {
-        premioId: p.premioId,
-        nombre: p.nombre,
-        descripcion: p.descripcion,
-        costoPuntos: Number(p.costoPuntos || 0),
-        stock: Number(p.stock || 0),
-        nivelMinimo: minTier,
-        bloqueadoPorNivel: tierOrder.indexOf(tier.nivel) < tierOrder.indexOf(minTier),
-        alcanza: balance >= Number(p.costoPuntos || 0),
-        faltan: Math.max(0, Number(p.costoPuntos || 0) - balance)
-      };
-    });
+    .map(function (p) { return toRewardDto_(p, tier.tier, balance, tierOrder); });
 
-  return { saldo: balance, nivel: tier, premios: rewards };
+  return { balance: balance, tier: toTierDto_(tier), rewards: rewards };
 }
 
 function pointsLedger(data, ctx) {
   var studentId = ctx.session.sub;
   var movements = readTable_('Puntos')
     .filter(function (m) { return m.alumnoId === studentId; })
-    .map(function (m) {
-      return {
-        movimientoId: m.movimientoId,
-        fecha: String(m.timestamp),
-        puntos: Number(m.puntos || 0),
-        motivo: m.motivo,
-        descripcion: m.descripcion
-      };
-    });
-  movements.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
-  return { saldo: pointsBalance_(studentId), movimientos: movements.slice(0, 100) };
+    .map(toPointsMovementDto_);
+  movements.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+  return { balance: pointsBalance_(studentId), movements: movements.slice(0, 100) };
 }
 
 /**
@@ -186,24 +166,24 @@ function pointsLedger(data, ctx) {
 function pointsRequestRedemption(data, ctx) {
   return withLock_(function () {
     var studentId = ctx.session.sub;
-    var reward = findIn_('Premios', function (p) { return p.premioId === data.premioId; });
+    var reward = findIn_('Premios', function (p) { return p.premioId === data.rewardId; });
     if (!reward || reward.activo !== true) {
-      throw new AppError('NO_ENCONTRADO', 'Ese premio no está disponible');
+      throw new AppError('NOT_FOUND', 'Ese premio no está disponible');
     }
     if (Number(reward.stock || 0) <= 0) {
-      throw new AppError('NO_ENCONTRADO', 'Ese premio se agotó');
+      throw new AppError('NOT_FOUND', 'Ese premio se agotó');
     }
 
     var tier = tierOf_(studentId);
     var tierOrder = TIERS.map(function (t) { return t.name; });
-    if (tierOrder.indexOf(tier.nivel) <
+    if (tierOrder.indexOf(tier.tier) <
         tierOrder.indexOf(String(reward.nivelMinimo || 'BRONCE').toUpperCase())) {
-      throw new AppError('SIN_PERMISO', 'Este premio es para nivel ' + reward.nivelMinimo);
+      throw new AppError('FORBIDDEN', 'Este premio es para nivel ' + reward.nivelMinimo);
     }
 
     var balance = pointsBalance_(studentId);
     if (balance < Number(reward.costoPuntos || 0)) {
-      throw new AppError('SALDO_INSUFICIENTE',
+      throw new AppError('INSUFFICIENT_BALANCE',
         'Te faltan ' + (Number(reward.costoPuntos) - balance) + ' puntos');
     }
 
@@ -220,10 +200,10 @@ function pointsRequestRedemption(data, ctx) {
 
     log_('INFO', studentId, 'puntos.solicitarCanje', redemptionId + ' ' + reward.premioId);
     return {
-      canjeId: redemptionId,
-      premio: reward.nombre,
-      costoPuntos: Number(reward.costoPuntos || 0),
-      mensaje: 'Muéstrale este código a recepción para reclamar tu premio'
+      redemptionId: redemptionId,
+      reward: reward.nombre,
+      pointsCost: Number(reward.costoPuntos || 0),
+      message: 'Muéstrale este código a recepción para reclamar tu premio'
     };
   });
 }

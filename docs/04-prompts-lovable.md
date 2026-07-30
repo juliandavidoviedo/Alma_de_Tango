@@ -50,8 +50,8 @@ Supabase** — este proyecto no la usa.
 >   evita el preflight CORS que Apps Script no maneja.
 > - El `token` sale de `localStorage` bajo la clave `adt_token`.
 > - La respuesta siempre llega con HTTP 200; el éxito está en el campo `ok`. Si
->   `ok === false`, lanzar un `ApiError` con `codigo` y `mensaje`.
-> - Si el código es `NO_AUTENTICADO`, limpiar el token y redirigir a `/login`.
+>   `ok === false`, lanzar un `ApiError` con `code` y `message`.
+> - Si el código es `UNAUTHORIZED`, limpiar el token y redirigir a `/login`.
 > - Un solo reintento ante fallo de red (no ante error de negocio), con 1s de
 >   espera.
 >
@@ -71,8 +71,8 @@ Supabase** — este proyecto no la usa.
 > que avanzan solas al escribir y aceptan pegado.
 >
 > Botón grande "Entrar". Estado de carga en el botón. Los errores se muestran
-> como texto bajo el formulario, en lenguaje humano: `CREDENCIAL_INVALIDA` →
-> "El teléfono o el PIN no coinciden"; `CUENTA_BLOQUEADA` → "Demasiados
+> como texto bajo el formulario, en lenguaje humano: `INVALID_CREDENTIALS` →
+> "El teléfono o el PIN no coinciden"; `ACCOUNT_LOCKED` → "Demasiados
 > intentos. Espera 15 minutos o pídele ayuda a recepción".
 >
 > Enlace discreto abajo: "¿No tienes PIN? Pídelo en recepción."
@@ -134,9 +134,9 @@ Supabase** — este proyecto no la usa.
 > después de 4 segundos o al tocar.
 >
 > **Errores, cada uno con su mensaje y su salida:**
-> - `YA_REGISTRADO` → "Ya registraste esta clase" en tono neutro, no alarmante.
-> - `CODIGO_QR_INVALIDO` → "Ese código ya expiró, pide el nuevo a recepción".
-> - `FUERA_DE_VENTANA` → "No hay ninguna clase abierta en este momento".
+> - `ALREADY_CHECKED_IN` → "Ya registraste esta clase" en tono neutro, no alarmante.
+> - `INVALID_QR_CODE` → "Ese código ya expiró, pide el nuevo a recepción".
+> - `CLASS_UNAVAILABLE` → "No hay ninguna clase abierta en este momento".
 > - Sin paquete: el backend responde `ok: true` con aviso. Mostrar la
 >   confirmación igual pero en ámbar: "Registrado. No tienes clases disponibles,
 >   acércate a recepción."

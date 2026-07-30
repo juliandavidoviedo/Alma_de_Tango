@@ -29,10 +29,22 @@ function isValidCode_(code) {
 function checkinCurrentCode() {
   var window = currentWindow_();
   var elapsed = Math.floor(Date.now() / 1000) % QR_WINDOW_SECONDS;
+  var open = classInProgress_();
   return {
-    codigo: codeForWindow_(window),
-    segundosRestantes: QR_WINDOW_SECONDS - elapsed,
-    claseEnCurso: classInProgress_()
+    code: codeForWindow_(window),
+    secondsRemaining: QR_WINDOW_SECONDS - elapsed,
+    classInProgress: open ? toOpenClassDto_(open) : null
+  };
+}
+
+/** Internal open-class object → API shape. Drops `_row`, which never ships. */
+function toOpenClassDto_(open) {
+  return {
+    classId: open.claseId,
+    name: open.nombre,
+    date: open.fecha,
+    startTime: open.horaInicio,
+    teacherId: open.profesorId
   };
 }
 
@@ -95,12 +107,12 @@ function packageToConsume_(studentId) {
 }
 
 function checkinCreate(data, ctx) {
-  var code = String(data.codigo || '').replace(/\D/g, '');
+  var code = String(data.code || '').replace(/\D/g, '');
   if (code.length !== 6) {
-    throw new AppError('DATOS_INVALIDOS', 'El código debe tener 6 dígitos');
+    throw new AppError('VALIDATION_ERROR', 'El código debe tener 6 dígitos');
   }
   if (!isValidCode_(code)) {
-    throw new AppError('CODIGO_QR_INVALIDO', 'Ese código ya expiró, pide el nuevo a recepción');
+    throw new AppError('INVALID_QR_CODE', 'Ese código ya expiró, pide el nuevo a recepción');
   }
   return recordAttendance_(ctx.session.sub, null, 'QR', ctx.session.sub);
 }
@@ -115,12 +127,12 @@ function checkinCreate(data, ctx) {
 function recordAttendance_(studentId, forcedClassId, method, recordedBy) {
   return withLock_(function () {
     var student = findIn_('Alumnos', function (a) { return a.alumnoId === studentId; });
-    if (!student) throw new AppError('NO_ENCONTRADO', 'Alumno no encontrado');
+    if (!student) throw new AppError('NOT_FOUND', 'Alumno no encontrado');
 
     var danceClass;
     if (forcedClassId) {
       var found = findIn_('Clases', function (c) { return c.claseId === forcedClassId; });
-      if (!found) throw new AppError('NO_ENCONTRADO', 'Clase no encontrada');
+      if (!found) throw new AppError('NOT_FOUND', 'Clase no encontrada');
       danceClass = {
         claseId: found.claseId,
         nombre: found.nombre,
@@ -130,7 +142,7 @@ function recordAttendance_(studentId, forcedClassId, method, recordedBy) {
     } else {
       danceClass = classInProgress_();
       if (!danceClass) {
-        throw new AppError('FUERA_DE_VENTANA', 'No hay ninguna clase abierta en este momento');
+        throw new AppError('CLASS_UNAVAILABLE', 'No hay ninguna clase abierta en este momento');
       }
     }
 
@@ -138,7 +150,7 @@ function recordAttendance_(studentId, forcedClassId, method, recordedBy) {
       return a.alumnoId === studentId && a.claseId === danceClass.claseId &&
              String(a.estado).toUpperCase() === 'VALIDA';
     });
-    if (duplicate) throw new AppError('YA_REGISTRADO', 'Ya registraste esta clase');
+    if (duplicate) throw new AppError('ALREADY_CHECKED_IN', 'Ya registraste esta clase');
 
     var studentPackage = packageToConsume_(studentId);
     var consumptionType = studentPackage ? 'PAQUETE' : 'SIN_PAQUETE';
@@ -187,14 +199,18 @@ function recordAttendance_(studentId, forcedClassId, method, recordedBy) {
          studentId + ' → ' + danceClass.claseId + ' (' + consumptionType + ')');
 
     return {
-      asistenciaId: attendanceId,
-      clase: { claseId: danceClass.claseId, nombre: danceClass.nombre, hora: danceClass.horaInicio },
-      tipoConsumo: consumptionType,
-      clasesRestantes: balance,
-      puntosGanados: basePoints,
+      attendanceId: attendanceId,
+      danceClass: {
+        classId: danceClass.claseId,
+        name: danceClass.nombre,
+        time: danceClass.horaInicio
+      },
+      consumptionType: consumptionType,
+      remainingClasses: balance,
+      earnedPoints: basePoints,
       bonus: bonus,
-      aviso: studentPackage ? null : 'No tienes clases disponibles, acércate a recepción',
-      mensaje: studentPackage
+      notice: studentPackage ? null : 'No tienes clases disponibles, acércate a recepción',
+      message: studentPackage
         ? '¡Bienvenid@, ' + student.nombre + '! Te ' +
           (balance === 1 ? 'queda 1 clase' : 'quedan ' + balance + ' clases') + '.'
         : 'Registrado, ' + student.nombre + '. Pasa por recepción para recargar.'

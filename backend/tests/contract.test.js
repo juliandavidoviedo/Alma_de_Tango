@@ -1,0 +1,217 @@
+/**
+ * Contract tests for the API mapping layer.
+ *
+ * Runs on plain Node with no dependencies: `node backend/tests/contract.test.js`
+ *
+ * It loads the pure functions from Lib.gs and Mappers.gs into a sandbox with a
+ * minimal `Utilities` stub. Nothing here touches SpreadsheetApp — that is
+ * exactly why the mappers were extracted as pure functions.
+ *
+ * What this guards: the wire field names. If someone renames a DTO key, this
+ * fails before a frontend does.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const SCRIPT_DIR = path.join(__dirname, '..', 'apps-script');
+
+// --- minimal Apps Script stubs, only what the pure helpers touch -----------
+const sandbox = {
+  console,
+  Utilities: {
+    formatDate(date, tz, pattern) {
+      const iso = new Date(date).toISOString();
+      return pattern === 'yyyy-MM-dd' ? iso.substring(0, 10) : iso;
+    }
+  }
+};
+vm.createContext(sandbox);
+
+for (const file of ['Lib.gs', 'Mappers.gs']) {
+  vm.runInContext(fs.readFileSync(path.join(SCRIPT_DIR, file), 'utf8'), sandbox, {
+    filename: file
+  });
+}
+
+// --- tiny assertion helpers ------------------------------------------------
+let failures = 0;
+let checks = 0;
+
+function check(name, condition, detail) {
+  checks++;
+  if (condition) return;
+  failures++;
+  console.error(`  FAIL  ${name}${detail ? ' — ' + detail : ''}`);
+}
+
+/** Asserts the DTO has exactly these keys: no missing ones, no leaked ones. */
+function hasExactKeys(name, dto, expected) {
+  const actual = Object.keys(dto).sort();
+  const wanted = [...expected].sort();
+  const missing = wanted.filter((k) => !actual.includes(k));
+  const extra = actual.filter((k) => !wanted.includes(k));
+  check(name, missing.length === 0 && extra.length === 0,
+    [missing.length ? 'missing: ' + missing.join(', ') : '',
+     extra.length ? 'unexpected: ' + extra.join(', ') : ''].filter(Boolean).join(' | '));
+}
+
+/**
+ * No DTO may carry a Spanish key or the internal `_row` cursor.
+ * `total` is deliberately absent from this list: it is spelled the same in
+ * both languages and is correct English.
+ */
+function hasNoSpanishKeys(name, dto) {
+  const spanish = /^(alumnoId|nombre|apellido|telefono|fecha|estado|nivel|rol|saldo|puntos|clase|claseId|paqueteId|premioId|canjeId|motivo|descripcion|monto|medio|referencia|concepto|mes|dias|hora|vence|_row)$/;
+  const offenders = Object.keys(dto).filter((k) => spanish.test(k));
+  check(name, offenders.length === 0, offenders.join(', '));
+}
+
+// --- fixtures: rows shaped exactly like the sheets --------------------------
+const studentRow = {
+  _row: 5, alumnoId: 'AL-0042', nombre: 'Marcela', apellido: 'Ríos',
+  telefono: '573001234567', email: 'm@example.com', fechaNacimiento: '1985-03-14',
+  rol: 'SEGUIDOR', nivel: 'INTERMEDIO', fechaRegistro: '2024-07-30',
+  estado: 'ACTIVO', puntosSaldo: 340, notas: ''
+};
+
+const packageRow = {
+  _row: 12, paqueteId: 'PQ-0187', alumnoId: 'AL-0042', tipoPaqueteId: 'TP-04',
+  clasesTotales: 8, clasesUsadas: 3, fechaCompra: '2026-07-15',
+  fechaVencimiento: '2026-09-14', valorPagado: 280000, estado: 'ACTIVO'
+};
+
+const classRow = {
+  _row: 3, claseId: 'CL-20260803-1900-TG1', fecha: '2026-08-03',
+  horaInicio: '19:00', horaFin: '20:30', nombre: 'Tango salón intermedio',
+  profesorId: 'PR-01', nivel: 'INTERMEDIO', cupoMax: 20, estado: 'PROGRAMADA',
+  asistentes: 12
+};
+
+const attendanceRow = {
+  _row: 8, asistenciaId: 'AS-001204', timestamp: '2026-07-28T19:05:00-05:00',
+  alumnoId: 'AL-0042', claseId: 'CL-20260803-1900-TG1', paqueteId: 'PQ-0187',
+  metodo: 'QR', tipoConsumo: 'PAQUETE', puntosOtorgados: 10, estado: 'VALIDA'
+};
+
+const rewardRow = {
+  _row: 4, premioId: 'PR-03', nombre: 'Clase suelta de regalo',
+  descripcion: 'Una clase gratis', costoPuntos: 350, stock: 5,
+  nivelMinimo: 'PLATA', activo: true
+};
+
+const paymentRow = {
+  _row: 9, pagoId: 'PG-0031', fecha: '2026-07-15', alumnoId: 'AL-0042',
+  paqueteId: 'PQ-0187', concepto: 'PAQUETE', monto: 280000, medio: 'NEQUI',
+  referencia: 'M12345', estado: 'CONFIRMADO'
+};
+
+const movementRow = {
+  _row: 20, movimientoId: 'PT-000455', timestamp: '2026-07-28T19:05:00-05:00',
+  alumnoId: 'AL-0042', puntos: 10, motivo: 'ASISTENCIA',
+  referenciaId: 'AS-001204', descripcion: 'Asistencia a Tango salón'
+};
+
+const TIER_ORDER = ['BRONCE', 'PLATA', 'ORO', 'DIAMANTE'];
+const tier = {
+  tier: 'PLATA', label: 'Plata', discount: 0.05, earnedLast12Months: 460,
+  nextTier: 'Oro', pointsToNext: 340, progress: 32
+};
+
+// --- the checks ------------------------------------------------------------
+console.log('contract: DTO field names');
+
+const dtos = [
+  ['toStudentDto_', sandbox.toStudentDto_(studentRow),
+    ['studentId', 'firstName', 'lastName', 'level', 'danceRole']],
+
+  ['toStudentRecordDto_', sandbox.toStudentRecordDto_(studentRow),
+    ['studentId', 'firstName', 'lastName', 'phone', 'email', 'level', 'danceRole',
+     'status', 'registeredOn', 'notes']],
+
+  ['toPackageDto_', sandbox.toPackageDto_(packageRow, 'Paquete 8 clases', '2026-07-30'),
+    ['packageId', 'name', 'balance', 'total', 'expiresOn', 'daysUntilExpiry',
+     'expired', 'frozen']],
+
+  ['toPackageRecordDto_', sandbox.toPackageRecordDto_(packageRow, 'Paquete 8 clases'),
+    ['packageId', 'name', 'total', 'used', 'balance', 'purchasedOn', 'expiresOn',
+     'amountPaid', 'status']],
+
+  ['toClassDto_', sandbox.toClassDto_(classRow, 'Ana'),
+    ['classId', 'name', 'date', 'startTime', 'endTime', 'level', 'teacher',
+     'capacity', 'attendeeCount']],
+
+  ['toAttendanceDto_', sandbox.toAttendanceDto_(attendanceRow, 'Tango', 'Ana', '19:00'),
+    ['attendanceId', 'date', 'className', 'teacher', 'time', 'points',
+     'consumptionType', 'status']],
+
+  ['toAttendanceRecordDto_', sandbox.toAttendanceRecordDto_(attendanceRow, 'Tango'),
+    ['attendanceId', 'date', 'className', 'method', 'consumptionType', 'status']],
+
+  ['toTierDto_', sandbox.toTierDto_(tier),
+    ['tier', 'label', 'discount', 'earnedLast12Months', 'nextTier',
+     'pointsToNextTier', 'progress']],
+
+  ['toPointsMovementDto_', sandbox.toPointsMovementDto_(movementRow),
+    ['movementId', 'date', 'points', 'reason', 'description']],
+
+  ['toRewardDto_', sandbox.toRewardDto_(rewardRow, 'PLATA', 400, TIER_ORDER),
+    ['rewardId', 'name', 'description', 'pointsCost', 'stock', 'minimumTier',
+     'tierLocked', 'affordable', 'missingPoints']],
+
+  ['toPaymentDto_', sandbox.toPaymentDto_(paymentRow, 'Marcela Ríos'),
+    ['paymentId', 'date', 'student', 'concept', 'packageId', 'amount',
+     'paymentMethod', 'reference', 'status']],
+
+  ['toNoticeDto_', sandbox.toNoticeDto_('NO_CLASSES', 'HIGH', 'Sin clases'),
+    ['type', 'severity', 'message']]
+];
+
+for (const [name, dto, expected] of dtos) {
+  hasExactKeys(name, dto, expected);
+  hasNoSpanishKeys(name + ' (no Spanish keys)', dto);
+}
+
+console.log('contract: mapping behavior');
+
+const pkg = sandbox.toPackageDto_(packageRow, 'Paquete 8 clases', '2026-07-30');
+check('package balance = total - used', pkg.balance === 5, `got ${pkg.balance}`);
+check('package not expired before expiry', pkg.expired === false);
+check('package daysUntilExpiry computed', pkg.daysUntilExpiry === 46,
+  `got ${pkg.daysUntilExpiry}`);
+
+const expiredPkg = sandbox.toPackageDto_(
+  Object.assign({}, packageRow, { fechaVencimiento: '2026-01-01' }),
+  'Paquete 8 clases', '2026-07-30');
+check('package expired after expiry', expiredPkg.expired === true);
+
+const frozenPkg = sandbox.toPackageDto_(
+  Object.assign({}, packageRow, { estado: 'CONGELADO' }),
+  'Paquete 8 clases', '2026-07-30');
+check('frozen package flagged', frozenPkg.frozen === true);
+
+const affordable = sandbox.toRewardDto_(rewardRow, 'PLATA', 400, TIER_ORDER);
+check('reward affordable when balance suffices', affordable.affordable === true);
+check('reward missingPoints is 0 when affordable', affordable.missingPoints === 0);
+check('reward unlocked at required tier', affordable.tierLocked === false);
+
+const locked = sandbox.toRewardDto_(rewardRow, 'BRONCE', 100, TIER_ORDER);
+check('reward locked below required tier', locked.tierLocked === true);
+check('reward missingPoints computed', locked.missingPoints === 250,
+  `got ${locked.missingPoints}`);
+
+check('AppError exposes English keys', (() => {
+  const e = new sandbox.AppError('NOT_FOUND', 'Alumno no encontrado');
+  return e.code === 'NOT_FOUND' && e.message === 'Alumno no encontrado' &&
+         e.codigo === undefined && e.mensaje === undefined;
+})());
+
+// --- result ----------------------------------------------------------------
+console.log(`\n${checks - failures}/${checks} checks passed`);
+if (failures) {
+  console.error(`${failures} FAILED`);
+  process.exit(1);
+}

@@ -6,15 +6,15 @@
  */
 
 function adminKpis(data) {
-  var month = String(data.mes || todayIso_().substring(0, 7));   // 'YYYY-MM'
+  var month = String(data.month || todayIso_().substring(0, 7));   // 'YYYY-MM'
   var previous = previousMonth_(month);
 
   return {
-    mes: month,
-    actual: monthKpis_(month),
-    anterior: monthKpis_(previous),
-    ingresoDiferido: deferredRevenue_(),
-    ocupacionPorClase: occupancyByClass_(month)
+    month: month,
+    current: monthKpis_(month),
+    previous: monthKpis_(previous),
+    deferredRevenue: deferredRevenue_(),
+    occupancyByClass: occupancyByClass_(month)
   };
 }
 
@@ -72,18 +72,18 @@ function monthKpis_(month) {
   var activeCount = Object.keys(activeSet).length;
 
   return {
-    caja: Math.round(cash),
-    ingresoReconocido: Math.round(recognized),
-    cajaPorMedio: byMethod,
-    cajaPorConcepto: byConcept,
-    alumnosActivos: activeCount,
-    altas: signups,
-    asistencias: attendanceCount,
-    clasesDictadas: classesDelivered,
-    paquetesVendidos: packagesSold,
-    ticketPromedio: packagesSold ? Math.round(cash / packagesSold) : 0,
-    ingresoPorAlumnoActivo: activeCount ? Math.round(cash / activeCount) : 0,
-    asistenciasPorAlumno: activeCount
+    cash: Math.round(cash),
+    recognizedRevenue: Math.round(recognized),
+    cashByMethod: byMethod,
+    cashByConcept: byConcept,
+    activeStudents: activeCount,
+    signups: signups,
+    attendances: attendanceCount,
+    classesDelivered: classesDelivered,
+    packagesSold: packagesSold,
+    averageTicket: packagesSold ? Math.round(cash / packagesSold) : 0,
+    revenuePerActiveStudent: activeCount ? Math.round(cash / activeCount) : 0,
+    attendancesPerStudent: activeCount
       ? Math.round((attendanceCount / activeCount) * 10) / 10
       : 0
   };
@@ -103,7 +103,7 @@ function deferredRevenue_() {
     amount += balance * (Number(p.valorPagado || 0) / total);
     classes += balance;
   });
-  return { monto: Math.round(amount), clasesPendientes: classes };
+  return { amount: Math.round(amount), pendingClasses: classes };
 }
 
 function occupancyByClass_(month) {
@@ -112,20 +112,22 @@ function occupancyByClass_(month) {
     if (dateIso_(c.fecha).substring(0, 7) !== month) return;
     if (String(c.estado).toUpperCase() === 'CANCELADA') return;
     var key = String(c.nombre) + ' · ' + String(c.horaInicio).substring(0, 5);
-    if (!totals[key]) totals[key] = { clase: key, sesiones: 0, asistentes: 0, cupo: 0 };
-    totals[key].sesiones += 1;
-    totals[key].asistentes += Number(c.asistentes || 0);
-    totals[key].cupo += Number(c.cupoMax || 0);
+    if (!totals[key]) {
+      totals[key] = { className: key, sessions: 0, attendees: 0, capacity: 0 };
+    }
+    totals[key].sessions += 1;
+    totals[key].attendees += Number(c.asistentes || 0);
+    totals[key].capacity += Number(c.cupoMax || 0);
   });
 
   return Object.keys(totals).map(function (key) {
     var row = totals[key];
-    row.promedioAsistentes = row.sesiones
-      ? Math.round((row.asistentes / row.sesiones) * 10) / 10
+    row.averageAttendees = row.sessions
+      ? Math.round((row.attendees / row.sessions) * 10) / 10
       : 0;
-    row.ocupacion = row.cupo ? Math.round((row.asistentes / row.cupo) * 100) : 0;
+    row.occupancy = row.capacity ? Math.round((row.attendees / row.capacity) * 100) : 0;
     return row;
-  }).sort(function (a, b) { return b.ocupacion - a.ocupacion; });
+  }).sort(function (a, b) { return b.occupancy - a.occupancy; });
 }
 
 /**
@@ -158,24 +160,24 @@ function adminStudentsAtRisk() {
       ' disponibles. ¿Te esperamos esta semana?';
 
     list.push({
-      alumnoId: student.alumnoId,
-      nombre: student.nombre + ' ' + student.apellido,
-      telefono: String(student.telefono),
-      diasSinVenir: daysAway,
-      ultimaAsistencia: lastSeen[student.alumnoId] || null,
-      clasesDisponibles: balance,
+      studentId: student.alumnoId,
+      name: student.nombre + ' ' + student.apellido,
+      phone: String(student.telefono),
+      daysAbsent: daysAway,
+      lastAttendance: lastSeen[student.alumnoId] || null,
+      availableClasses: balance,
       whatsappUrl: 'https://wa.me/' + String(student.telefono).replace(/\D/g, '') +
                    '?text=' + encodeURIComponent(message)
     });
   });
 
-  list.sort(function (a, b) { return b.diasSinVenir - a.diasSinVenir; });
-  return { dias: threshold, total: list.length, alumnos: list };
+  list.sort(function (a, b) { return b.daysAbsent - a.daysAbsent; });
+  return { days: threshold, total: list.length, students: list };
 }
 
 /** Month revenue detail, ready to hand to the accountant. */
 function adminExportAccounting(data) {
-  var month = String(data.mes || todayIso_().substring(0, 7));
+  var month = String(data.month || todayIso_().substring(0, 7));
   var studentNames = {};
   readTable_('Alumnos').forEach(function (a) {
     studentNames[a.alumnoId] = a.nombre + ' ' + a.apellido;
@@ -183,24 +185,12 @@ function adminExportAccounting(data) {
 
   var rows = readTable_('Pagos')
     .filter(function (p) { return dateIso_(p.fecha).substring(0, 7) === month; })
-    .map(function (p) {
-      return {
-        pagoId: p.pagoId,
-        fecha: dateIso_(p.fecha),
-        alumno: studentNames[p.alumnoId] || p.alumnoId,
-        concepto: p.concepto,
-        paqueteId: p.paqueteId || '',
-        monto: Number(p.monto || 0),
-        medio: p.medio,
-        referencia: p.referencia || '',
-        estado: p.estado
-      };
-    });
+    .map(function (p) { return toPaymentDto_(p, studentNames[p.alumnoId] || p.alumnoId); });
 
-  rows.sort(function (a, b) { return a.fecha.localeCompare(b.fecha); });
+  rows.sort(function (a, b) { return a.date.localeCompare(b.date); });
 
-  var columns = ['pagoId', 'fecha', 'alumno', 'concepto', 'paqueteId', 'monto',
-                 'medio', 'referencia', 'estado'];
+  var columns = ['paymentId', 'date', 'student', 'concept', 'packageId', 'amount',
+                 'paymentMethod', 'reference', 'status'];
   var csv = [columns.join(',')].concat(rows.map(function (row) {
     return columns.map(function (c) {
       return '"' + String(row[c]).replace(/"/g, '""') + '"';
@@ -208,11 +198,11 @@ function adminExportAccounting(data) {
   })).join('\n');
 
   return {
-    mes: month,
+    month: month,
     total: rows.reduce(function (sum, row) {
-      return sum + (String(row.estado).toUpperCase() === 'CONFIRMADO' ? row.monto : 0);
+      return sum + (String(row.status).toUpperCase() === 'CONFIRMADO' ? row.amount : 0);
     }, 0),
-    filas: rows,
+    rows: rows,
     csv: csv
   };
 }

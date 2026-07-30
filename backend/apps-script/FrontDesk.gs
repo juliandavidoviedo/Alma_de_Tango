@@ -6,8 +6,8 @@
  */
 
 function deskSearchStudent(data) {
-  var query = String(data.q || '').trim().toLowerCase();
-  if (query.length < 2) return { resultados: [] };
+  var query = String(data.query || '').trim().toLowerCase();
+  if (query.length < 2) return { results: [] };
   var digits = query.replace(/\D/g, '');
 
   var results = readTable_('Alumnos').filter(function (a) {
@@ -16,38 +16,28 @@ function deskSearchStudent(data) {
     return fullName.indexOf(query) !== -1 || (digits && phone.indexOf(digits) !== -1);
   }).slice(0, 20).map(function (a) {
     return {
-      alumnoId: a.alumnoId,
-      nombre: a.nombre + ' ' + a.apellido,
-      telefono: String(a.telefono),
-      estado: a.estado,
-      nivel: a.nivel,
-      clasesDisponibles: classBalance_(a.alumnoId),
-      puntos: Number(a.puntosSaldo || 0)
+      studentId: a.alumnoId,
+      name: a.nombre + ' ' + a.apellido,
+      phone: String(a.telefono),
+      status: a.estado,
+      level: a.nivel,
+      availableClasses: classBalance_(a.alumnoId),
+      points: Number(a.puntosSaldo || 0)
     };
   });
-  return { resultados: results };
+  return { results: results };
 }
 
 function deskStudentProfile(data) {
-  var student = findIn_('Alumnos', function (a) { return a.alumnoId === data.alumnoId; });
-  if (!student) throw new AppError('NO_ENCONTRADO', 'Alumno no encontrado');
+  var student = findIn_('Alumnos', function (a) { return a.alumnoId === data.studentId; });
+  if (!student) throw new AppError('NOT_FOUND', 'Alumno no encontrado');
 
   var packages = readTable_('Paquetes')
     .filter(function (p) { return p.alumnoId === student.alumnoId; })
-    .map(function (p) {
-      return {
-        paqueteId: p.paqueteId,
-        nombre: packageTypeName_(p.tipoPaqueteId),
-        total: Number(p.clasesTotales || 0),
-        usadas: Number(p.clasesUsadas || 0),
-        saldo: Number(p.clasesTotales || 0) - Number(p.clasesUsadas || 0),
-        compra: dateIso_(p.fechaCompra),
-        vence: dateIso_(p.fechaVencimiento),
-        valorPagado: Number(p.valorPagado || 0),
-        estado: p.estado
-      };
-    });
-  packages.sort(function (a, b) { return String(b.compra).localeCompare(String(a.compra)); });
+    .map(function (p) { return toPackageRecordDto_(p, packageTypeName_(p.tipoPaqueteId)); });
+  packages.sort(function (a, b) {
+    return String(b.purchasedOn).localeCompare(String(a.purchasedOn));
+  });
 
   var classes = {};
   readTable_('Clases').forEach(function (c) { classes[c.claseId] = c; });
@@ -55,53 +45,39 @@ function deskStudentProfile(data) {
   var attendances = readTable_('Asistencias')
     .filter(function (a) { return a.alumnoId === student.alumnoId; })
     .map(function (a) {
-      return {
-        asistenciaId: a.asistenciaId,
-        fecha: String(a.timestamp),
-        clase: (classes[a.claseId] || {}).nombre || a.claseId,
-        metodo: a.metodo,
-        tipoConsumo: a.tipoConsumo,
-        estado: a.estado
-      };
+      return toAttendanceRecordDto_(a, (classes[a.claseId] || {}).nombre || a.claseId);
     });
-  attendances.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+  attendances.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
 
   var tier = tierOf_(student.alumnoId);
   return {
-    alumno: {
-      alumnoId: student.alumnoId,
-      nombre: student.nombre,
-      apellido: student.apellido,
-      telefono: String(student.telefono),
-      email: student.email,
-      nivel: student.nivel,
-      rolBaile: student.rol,
-      estado: student.estado,
-      fechaRegistro: dateIso_(student.fechaRegistro),
-      notas: student.notas
+    student: toStudentRecordDto_(student),
+    availableClasses: classBalance_(student.alumnoId),
+    points: {
+      balance: pointsBalance_(student.alumnoId),
+      tier: tier.tier,
+      label: tier.label
     },
-    clasesDisponibles: classBalance_(student.alumnoId),
-    puntos: { saldo: pointsBalance_(student.alumnoId), nivel: tier.nivel, etiqueta: tier.etiqueta },
-    racha: streakWeeks_(student.alumnoId),
-    paquetes: packages,
-    asistencias: attendances.slice(0, 20)
+    streak: streakWeeks_(student.alumnoId),
+    packages: packages,
+    attendances: attendances.slice(0, 20)
   };
 }
 
 function deskCreateStudent(data, ctx) {
   return withLock_(function () {
-    var phone = String(data.telefono || '').replace(/\D/g, '');
+    var phone = String(data.phone || '').replace(/\D/g, '');
     if (!/^57\d{10}$/.test(phone)) {
-      throw new AppError('DATOS_INVALIDOS', 'El teléfono debe ser 57 + 10 dígitos');
+      throw new AppError('VALIDATION_ERROR', 'El teléfono debe ser 57 + 10 dígitos');
     }
-    if (!data.nombre || !data.apellido) {
-      throw new AppError('DATOS_INVALIDOS', 'Faltan nombre o apellido');
+    if (!data.firstName || !data.lastName) {
+      throw new AppError('VALIDATION_ERROR', 'Faltan nombre o apellido');
     }
     var existing = findIn_('Alumnos', function (a) {
       return String(a.telefono).replace(/\D/g, '') === phone;
     });
     if (existing) {
-      throw new AppError('DATOS_INVALIDOS',
+      throw new AppError('VALIDATION_ERROR',
         'Ya existe un alumno con ese teléfono: ' + existing.nombre + ' ' + existing.apellido);
     }
 
@@ -111,32 +87,32 @@ function deskCreateStudent(data, ctx) {
 
     appendRow_('Alumnos', {
       alumnoId: studentId,
-      nombre: String(data.nombre).trim(),
-      apellido: String(data.apellido).trim(),
+      nombre: String(data.firstName).trim(),
+      apellido: String(data.lastName).trim(),
       telefono: phone,
       email: data.email || '',
-      fechaNacimiento: data.fechaNacimiento || '',
-      rol: data.rolBaile || 'AMBOS',
-      nivel: data.nivel || 'INICIAL',
+      fechaNacimiento: data.birthDate || '',
+      rol: data.danceRole || 'AMBOS',
+      nivel: data.level || 'INICIAL',
       fechaRegistro: todayIso_(),
       estado: 'ACTIVO',
       pinHash: hashPin_(pin, salt),
       pinSalt: salt,
       puntosSaldo: 0,
-      referidoPor: data.referidoPor || '',
-      consentimientoDatos: data.consentimientoDatos === true,
-      aceptaWhatsapp: data.aceptaWhatsapp === true,
-      notas: data.notas || ''
+      referidoPor: data.referredBy || '',
+      consentimientoDatos: data.dataConsent === true,
+      aceptaWhatsapp: data.acceptsWhatsapp === true,
+      notas: data.notes || ''
     });
 
     log_('INFO', ctx.session.sub, 'recepcion.crearAlumno', studentId);
 
-    var message = '¡Bienvenid@ a Alma de Tango, ' + data.nombre + '! ' +
+    var message = '¡Bienvenid@ a Alma de Tango, ' + data.firstName + '! ' +
       'Ya puedes ver tus clases y puntos en nuestro portal. ' +
       'Entra con tu teléfono y este PIN: ' + pin;
 
     return {
-      alumnoId: studentId,
+      studentId: studentId,
       pin: pin,                     // shown once, never stored in clear text
       whatsappUrl: 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message)
     };
@@ -145,16 +121,16 @@ function deskCreateStudent(data, ctx) {
 
 function deskSellPackage(data, ctx) {
   return withLock_(function () {
-    var student = findIn_('Alumnos', function (a) { return a.alumnoId === data.alumnoId; });
-    if (!student) throw new AppError('NO_ENCONTRADO', 'Alumno no encontrado');
+    var student = findIn_('Alumnos', function (a) { return a.alumnoId === data.studentId; });
+    if (!student) throw new AppError('NOT_FOUND', 'Alumno no encontrado');
 
     var type = findIn_('TiposPaquete', function (t) {
-      return t.tipoPaqueteId === data.tipoPaqueteId && t.activo === true;
+      return t.tipoPaqueteId === data.packageTypeId && t.activo === true;
     });
-    if (!type) throw new AppError('NO_ENCONTRADO', 'Tipo de paquete no válido');
+    if (!type) throw new AppError('NOT_FOUND', 'Tipo de paquete no válido');
 
-    var amount = Number(data.valorPagado);
-    if (!(amount >= 0)) throw new AppError('DATOS_INVALIDOS', 'Valor pagado inválido');
+    var amount = Number(data.amountPaid);
+    if (!(amount >= 0)) throw new AppError('VALIDATION_ERROR', 'Valor pagado inválido');
 
     var packageId = nextId_('Paquetes', 'paqueteId', 'PQ-', 4);
     var expiry = addDays_(todayIso_(), Number(type.vigenciaDias || 30));
@@ -171,7 +147,7 @@ function deskSellPackage(data, ctx) {
       valorPagado: amount,
       estado: 'ACTIVO',
       vendidoPor: ctx.session.sub,
-      notas: data.notas || ''
+      notas: data.notes || ''
     });
 
     var paymentId = nextId_('Pagos', 'pagoId', 'PG-', 4);
@@ -182,8 +158,8 @@ function deskSellPackage(data, ctx) {
       paqueteId: packageId,
       concepto: 'PAQUETE',
       monto: amount,
-      medio: data.medio || 'EFECTIVO',
-      referencia: data.referencia || '',
+      medio: data.paymentMethod || 'EFECTIVO',
+      referencia: data.reference || '',
       recibidoPor: ctx.session.sub,
       estado: 'CONFIRMADO'
     });
@@ -203,12 +179,12 @@ function deskSellPackage(data, ctx) {
       '. Tienes ' + balance + ' clases disponibles hasta el ' + expiry + '.';
 
     return {
-      paqueteId: packageId,
-      pagoId: paymentId,
-      clasesAgregadas: Number(type.clases || 0),
-      clasesDisponibles: balance,
-      vence: expiry,
-      puntosOtorgados: purchasePoints,
+      packageId: packageId,
+      paymentId: paymentId,
+      addedClasses: Number(type.clases || 0),
+      availableClasses: balance,
+      expiresOn: expiry,
+      grantedPoints: purchasePoints,
       whatsappUrl: 'https://wa.me/' + String(student.telefono).replace(/\D/g, '') +
                    '?text=' + encodeURIComponent(message)
     };
@@ -235,21 +211,21 @@ function payReferralIfDue_(student) {
 }
 
 function deskManualCheckin(data, ctx) {
-  if (!data.alumnoId) throw new AppError('DATOS_INVALIDOS', 'Falta el alumno');
-  return recordAttendance_(data.alumnoId, data.claseId || null, 'MANUAL', ctx.session.sub);
+  if (!data.studentId) throw new AppError('VALIDATION_ERROR', 'Falta el alumno');
+  return recordAttendance_(data.studentId, data.classId || null, 'MANUAL', ctx.session.sub);
 }
 
 function deskVoidAttendance(data, ctx) {
   return withLock_(function () {
-    var reason = String(data.motivo || '').trim();
-    if (!reason) throw new AppError('DATOS_INVALIDOS', 'Se requiere un motivo');
+    var reason = String(data.reason || '').trim();
+    if (!reason) throw new AppError('VALIDATION_ERROR', 'Se requiere un motivo');
 
     var attendance = findIn_('Asistencias', function (a) {
-      return a.asistenciaId === data.asistenciaId;
+      return a.asistenciaId === data.attendanceId;
     });
-    if (!attendance) throw new AppError('NO_ENCONTRADO', 'Asistencia no encontrada');
+    if (!attendance) throw new AppError('NOT_FOUND', 'Asistencia no encontrada');
     if (String(attendance.estado).toUpperCase() === 'ANULADA') {
-      throw new AppError('DATOS_INVALIDOS', 'Esa asistencia ya está anulada');
+      throw new AppError('VALIDATION_ERROR', 'Esa asistencia ya está anulada');
     }
 
     updateRow_('Asistencias', attendance._row, {
@@ -285,37 +261,39 @@ function deskVoidAttendance(data, ctx) {
 
     log_('WARN', ctx.session.sub, 'recepcion.anularAsistencia',
          attendance.asistenciaId + ': ' + reason);
-    return { ok: true, clasesDisponibles: classBalance_(attendance.alumnoId) };
+    return { ok: true, availableClasses: classBalance_(attendance.alumnoId) };
   });
 }
 
 function deskFreezePackage(data, ctx) {
   return withLock_(function () {
-    var days = Number(data.dias || 0);
+    var days = Number(data.days || 0);
     if (!(days > 0 && days <= 180)) {
-      throw new AppError('DATOS_INVALIDOS',
+      throw new AppError('VALIDATION_ERROR',
         'Los días de congelamiento deben estar entre 1 y 180');
     }
-    var studentPackage = findIn_('Paquetes', function (p) { return p.paqueteId === data.paqueteId; });
-    if (!studentPackage) throw new AppError('NO_ENCONTRADO', 'Paquete no encontrado');
+    var studentPackage = findIn_('Paquetes', function (p) {
+      return p.paqueteId === data.packageId;
+    });
+    if (!studentPackage) throw new AppError('NOT_FOUND', 'Paquete no encontrado');
 
     var newExpiry = addDays_(dateIso_(studentPackage.fechaVencimiento), days);
     updateRow_('Paquetes', studentPackage._row, {
       fechaVencimiento: newExpiry,
       diasCongelado: Number(studentPackage.diasCongelado || 0) + days,
       notas: String(studentPackage.notas || '') + ' | +' + days + 'd: ' +
-             (data.motivo || 'congelamiento')
+             (data.reason || 'congelamiento')
     });
 
     log_('INFO', ctx.session.sub, 'recepcion.congelarPaquete',
          studentPackage.paqueteId + ' +' + days + 'd');
-    return { paqueteId: studentPackage.paqueteId, nuevaFechaVencimiento: newExpiry };
+    return { packageId: studentPackage.paqueteId, newExpiryDate: newExpiry };
   });
 }
 
 function deskLiveRoom() {
   var danceClass = classInProgress_();
-  if (!danceClass) return { clase: null, asistentes: [] };
+  if (!danceClass) return { danceClass: null, attendees: [] };
 
   var students = {};
   readTable_('Alumnos').forEach(function (a) { students[a.alumnoId] = a; });
@@ -327,58 +305,62 @@ function deskLiveRoom() {
     .map(function (a) {
       var student = students[a.alumnoId] || {};
       return {
-        asistenciaId: a.asistenciaId,
-        alumnoId: a.alumnoId,
-        nombre: (student.nombre || '?') + ' ' + (student.apellido || ''),
-        hora: String(a.timestamp).substring(11, 16),
-        metodo: a.metodo,
-        tipoConsumo: a.tipoConsumo,
-        alerta: a.tipoConsumo === 'SIN_PAQUETE',
-        clasesRestantes: classBalance_(a.alumnoId)
+        attendanceId: a.asistenciaId,
+        studentId: a.alumnoId,
+        name: (student.nombre || '?') + ' ' + (student.apellido || ''),
+        time: String(a.timestamp).substring(11, 16),
+        method: a.metodo,
+        consumptionType: a.tipoConsumo,
+        alert: a.tipoConsumo === 'SIN_PAQUETE',
+        remainingClasses: classBalance_(a.alumnoId)
       };
     });
 
-  attendees.sort(function (a, b) { return b.hora.localeCompare(a.hora); });
-  return { clase: danceClass, total: attendees.length, asistentes: attendees };
+  attendees.sort(function (a, b) { return b.time.localeCompare(a.time); });
+  return {
+    danceClass: toOpenClassDto_(danceClass),
+    total: attendees.length,
+    attendees: attendees
+  };
 }
 
 function deskOpenClass(data, ctx) {
-  return setClassStatus_(data.claseId, 'EN_CURSO', ctx);
+  return setClassStatus_(data.classId, 'EN_CURSO', ctx);
 }
 
 function deskCloseClass(data, ctx) {
-  return setClassStatus_(data.claseId, 'FINALIZADA', ctx);
+  return setClassStatus_(data.classId, 'FINALIZADA', ctx);
 }
 
 function setClassStatus_(classId, status, ctx) {
   return withLock_(function () {
     var danceClass = findIn_('Clases', function (c) { return c.claseId === classId; });
-    if (!danceClass) throw new AppError('NO_ENCONTRADO', 'Clase no encontrada');
+    if (!danceClass) throw new AppError('NOT_FOUND', 'Clase no encontrada');
     updateRow_('Clases', danceClass._row, { estado: status });
     log_('INFO', ctx.session.sub, 'clase.' + status, classId);
-    return { claseId: classId, estado: status };
+    return { classId: classId, status: status };
   });
 }
 
 function deskApproveRedemption(data, ctx) {
   return withLock_(function () {
-    var redemption = findIn_('Canjes', function (c) { return c.canjeId === data.canjeId; });
-    if (!redemption) throw new AppError('NO_ENCONTRADO', 'Canje no encontrado');
+    var redemption = findIn_('Canjes', function (c) { return c.canjeId === data.redemptionId; });
+    if (!redemption) throw new AppError('NOT_FOUND', 'Canje no encontrado');
     if (String(redemption.estado).toUpperCase() !== 'PENDIENTE') {
-      throw new AppError('DATOS_INVALIDOS', 'Ese canje ya fue procesado');
+      throw new AppError('VALIDATION_ERROR', 'Ese canje ya fue procesado');
     }
 
     var reward = findIn_('Premios', function (p) { return p.premioId === redemption.premioId; });
-    if (!reward) throw new AppError('NO_ENCONTRADO', 'Premio no encontrado');
+    if (!reward) throw new AppError('NOT_FOUND', 'Premio no encontrado');
     if (Number(reward.stock || 0) <= 0) {
-      throw new AppError('NO_ENCONTRADO', 'Ese premio se agotó');
+      throw new AppError('NOT_FOUND', 'Ese premio se agotó');
     }
 
     // Revalidate the balance: it may have changed between request and handover.
     var cost = Number(redemption.costoPuntos || 0);
     var balance = pointsBalance_(redemption.alumnoId);
     if (balance < cost) {
-      throw new AppError('SALDO_INSUFICIENTE', 'El alumno ya no tiene puntos suficientes');
+      throw new AppError('INSUFFICIENT_BALANCE', 'El alumno ya no tiene puntos suficientes');
     }
 
     grantPoints_(redemption.alumnoId, -cost, 'CANJE', redemption.canjeId,
@@ -390,6 +372,9 @@ function deskApproveRedemption(data, ctx) {
     });
 
     log_('INFO', ctx.session.sub, 'recepcion.aprobarCanje', redemption.canjeId);
-    return { canjeId: redemption.canjeId, saldoRestante: pointsBalance_(redemption.alumnoId) };
+    return {
+      redemptionId: redemption.canjeId,
+      remainingBalance: pointsBalance_(redemption.alumnoId)
+    };
   });
 }

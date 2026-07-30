@@ -16,26 +16,26 @@ function issueToken_(subjectId, role, name) {
 
   var payload = {
     sub: subjectId,
-    rol: role,
-    nombre: name,
+    role: role,
+    name: name,
     exp: Date.now() + lifetimeMs
   };
   var encoded = Utilities.base64EncodeWebSafe(JSON.stringify(payload));
   var signature = hmac_(encoded, config_('SECRETO_TOKEN'));
   return {
     token: encoded + '.' + signature,
-    expiraEn: Utilities.formatDate(new Date(payload.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
+    expiresAt: Utilities.formatDate(new Date(payload.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
   };
 }
 
 function verifyToken_(token) {
-  if (!token) throw new AppError('NO_AUTENTICADO', 'Debes iniciar sesión');
+  if (!token) throw new AppError('UNAUTHORIZED', 'Debes iniciar sesión');
   var parts = String(token).split('.');
-  if (parts.length !== 2) throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
+  if (parts.length !== 2) throw new AppError('UNAUTHORIZED', 'Sesión inválida');
 
   var expected = hmac_(parts[0], config_('SECRETO_TOKEN'));
   if (!safeEquals_(parts[1], expected)) {
-    throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
+    throw new AppError('UNAUTHORIZED', 'Sesión inválida');
   }
 
   var payload;
@@ -43,11 +43,11 @@ function verifyToken_(token) {
     payload = JSON.parse(Utilities.newBlob(
       Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   } catch (e) {
-    throw new AppError('NO_AUTENTICADO', 'Sesión inválida');
+    throw new AppError('UNAUTHORIZED', 'Sesión inválida');
   }
 
   if (!payload.exp || Date.now() > payload.exp) {
-    throw new AppError('NO_AUTENTICADO', 'Tu sesión expiró, vuelve a entrar');
+    throw new AppError('UNAUTHORIZED', 'Tu sesión expiró, vuelve a entrar');
   }
   return payload;
 }
@@ -96,7 +96,7 @@ function recordFailedAttempt_(phone) {
 function assertNotLocked_(phone) {
   var count = Number(CacheService.getScriptCache().get(attemptsKey_(phone)) || 0);
   if (count >= MAX_ATTEMPTS) {
-    throw new AppError('CUENTA_BLOQUEADA',
+    throw new AppError('ACCOUNT_LOCKED',
       'Demasiados intentos. Espera 15 minutos o pide ayuda en recepción');
   }
 }
@@ -108,10 +108,10 @@ function clearAttempts_(phone) {
 // -------------------------------------------------------------- actions
 
 function authLogin(data) {
-  var phone = String(data.telefono || '').replace(/\D/g, '');
+  var phone = String(data.phone || '').replace(/\D/g, '');
   var pin = String(data.pin || '');
   if (!phone || !pin) {
-    throw new AppError('DATOS_INVALIDOS', 'Faltan el teléfono o el PIN');
+    throw new AppError('VALIDATION_ERROR', 'Faltan el teléfono o el PIN');
   }
 
   assertNotLocked_(phone);
@@ -132,10 +132,10 @@ function authLogin(data) {
     });
     if (!student) {
       recordFailedAttempt_(phone);
-      throw new AppError('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
+      throw new AppError('INVALID_CREDENTIALS', 'El teléfono o el PIN no coinciden');
     }
     if (String(student.estado).toUpperCase() === 'BLOQUEADO') {
-      throw new AppError('CUENTA_BLOQUEADA', 'Tu cuenta está bloqueada, habla con recepción');
+      throw new AppError('ACCOUNT_LOCKED', 'Tu cuenta está bloqueada, habla con recepción');
     }
     record = student; role = 'ALUMNO';
     id = student.alumnoId; name = student.nombre;
@@ -144,7 +144,7 @@ function authLogin(data) {
   if (!record.pinHash || !safeEquals_(hashPin_(pin, record.pinSalt), record.pinHash)) {
     var attempts = recordFailedAttempt_(phone);
     log_('WARN', id, 'auth.login', 'Wrong PIN, attempt ' + attempts);
-    throw new AppError('CREDENCIAL_INVALIDA', 'El teléfono o el PIN no coinciden');
+    throw new AppError('INVALID_CREDENTIALS', 'El teléfono o el PIN no coinciden');
   }
 
   clearAttempts_(phone);
@@ -153,45 +153,45 @@ function authLogin(data) {
 
   return {
     token: issued.token,
-    expiraEn: issued.expiraEn,
-    perfil: {
+    expiresAt: issued.expiresAt,
+    profile: {
       id: id,
-      alumnoId: role === 'ALUMNO' ? id : null,
-      nombre: name,
-      apellido: record.apellido || '',
-      rol: role
+      studentId: role === 'ALUMNO' ? id : null,
+      firstName: name,
+      lastName: record.apellido || '',
+      role: role
     }
   };
 }
 
 function authVerify(data, ctx) {
   return {
-    perfil: {
+    profile: {
       id: ctx.session.sub,
-      alumnoId: ctx.session.rol === 'ALUMNO' ? ctx.session.sub : null,
-      nombre: ctx.session.nombre,
-      rol: ctx.session.rol
+      studentId: ctx.session.role === 'ALUMNO' ? ctx.session.sub : null,
+      firstName: ctx.session.name,
+      role: ctx.session.role
     },
-    expiraEn: Utilities.formatDate(new Date(ctx.session.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
+    expiresAt: Utilities.formatDate(new Date(ctx.session.exp), TZ, "yyyy-MM-dd'T'HH:mm:ssXXX")
   };
 }
 
 function authChangePin(data, ctx) {
-  var newPin = String(data.pinNuevo || '');
-  var isStudent = ctx.session.rol === 'ALUMNO';
+  var newPin = String(data.newPin || '');
+  var isStudent = ctx.session.role === 'ALUMNO';
   var length = isStudent ? 4 : 6;
   if (!new RegExp('^\\d{' + length + '}$').test(newPin)) {
-    throw new AppError('DATOS_INVALIDOS', 'El PIN debe tener ' + length + ' dígitos');
+    throw new AppError('VALIDATION_ERROR', 'El PIN debe tener ' + length + ' dígitos');
   }
 
   return withLock_(function () {
     var sheetName = isStudent ? 'Alumnos' : 'Usuarios';
     var idColumn = isStudent ? 'alumnoId' : 'usuarioId';
     var record = findIn_(sheetName, function (row) { return row[idColumn] === ctx.session.sub; });
-    if (!record) throw new AppError('NO_ENCONTRADO', 'Usuario no encontrado');
+    if (!record) throw new AppError('NOT_FOUND', 'Usuario no encontrado');
 
-    if (!safeEquals_(hashPin_(String(data.pinActual || ''), record.pinSalt), record.pinHash)) {
-      throw new AppError('CREDENCIAL_INVALIDA', 'El PIN actual no es correcto');
+    if (!safeEquals_(hashPin_(String(data.currentPin || ''), record.pinSalt), record.pinHash)) {
+      throw new AppError('INVALID_CREDENTIALS', 'El PIN actual no es correcto');
     }
 
     var salt = newSalt_();

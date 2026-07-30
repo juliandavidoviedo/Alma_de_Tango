@@ -12,6 +12,28 @@ cabeceras personalizadas en peticiones `GET` desde el navegador sin disparar
 preflight CORS que el runtime no maneja bien. Un solo endpoint que enruta por
 `action` evita el problema por completo.
 
+## Idioma del contrato
+
+**Campos y códigos en inglés. Mensajes al usuario en español.**
+
+| Elemento | Idioma | Ejemplo |
+|---|---|---|
+| Campos de petición y respuesta | inglés | `availableClasses` |
+| Códigos de error | inglés | `INSUFFICIENT_BALANCE` |
+| Claves del sobre de error | inglés | `code`, `message` |
+| Enums inventados por el API | inglés | `NO_CLASSES`, `HIGH` |
+| Enums almacenados en las hojas | español | `ACTIVO`, `SIN_PAQUETE`, `PLATA` |
+| Mensajes de `message` | español | `"Te quedan 4 clases"` |
+| **Nombres de acción** | **español** | `checkin.crear` |
+
+Los nombres de acción siguen en español a propósito: son identificadores de
+enrutamiento, no campos de payload, y su traducción se decide junto con la
+estrategia de versionado del API.
+
+Los enums que vienen de las hojas se exponen tal cual. Traducirlos obligaría a
+mantener dos vocabularios y a que recepción viera algo distinto de lo que ve el
+alumno.
+
 ## Formato de petición
 
 ```jsonc
@@ -34,27 +56,44 @@ que evita el preflight CORS con Apps Script. El backend hace
 { "ok": true,  "data": { ... } }
 
 // error
-{ "ok": false, "error": { "codigo": "SALDO_INSUFICIENTE", "mensaje": "..." } }
+{ "ok": false, "error": { "code": "INSUFFICIENT_BALANCE", "message": "Te faltan 50 puntos" } }
 ```
 
 HTTP siempre responde 200; el estado real va en `ok`. Apps Script no permite
 controlar el código de estado de forma confiable.
 
+`code` es estable y para la máquina. `message` está redactado para mostrarse al
+usuario tal cual, en español.
+
 ## Códigos de error
+
+Genéricos:
 
 | Código | Significado |
 |---|---|
-| `API_KEY_INVALIDA` | clave ausente o incorrecta |
-| `NO_AUTENTICADO` | token ausente, expirado o mal firmado |
-| `SIN_PERMISO` | el rol no alcanza para la acción |
-| `CREDENCIAL_INVALIDA` | teléfono o PIN incorrectos |
-| `CUENTA_BLOQUEADA` | 5 intentos fallidos en 15 min |
-| `NO_ENCONTRADO` | recurso inexistente |
-| `CODIGO_QR_INVALIDO` | código rotativo vencido o falso |
-| `FUERA_DE_VENTANA` | no hay clase abierta a esta hora |
-| `YA_REGISTRADO` | el alumno ya marcó esta clase |
-| `SALDO_INSUFICIENTE` | sin clases ni puntos disponibles |
-| `DATOS_INVALIDOS` | validación de payload |
+| `UNAUTHORIZED` | token ausente, expirado o mal firmado |
+| `FORBIDDEN` | el rol no alcanza para la acción |
+| `NOT_FOUND` | recurso o acción inexistente |
+| `VALIDATION_ERROR` | payload inválido |
+| `INTERNAL_ERROR` | fallo inesperado del servidor |
+
+Específicos del dominio — existen porque el cliente cambia de comportamiento
+según cuál llegue:
+
+| Código | Significado | Qué hace el cliente |
+|---|---|---|
+| `INVALID_API_KEY` | clave de API ausente o incorrecta | error de configuración, no mandar al login |
+| `INVALID_CREDENTIALS` | teléfono o PIN incorrectos | quedarse en el login con el mensaje |
+| `ACCOUNT_LOCKED` | 5 intentos fallidos en 15 min | bloquear el formulario 15 min |
+| `INVALID_QR_CODE` | código rotativo vencido o falso | pedir el código nuevo |
+| `CLASS_UNAVAILABLE` | no hay clase abierta a esta hora | explicar, no reintentar |
+| `ALREADY_CHECKED_IN` | el alumno ya marcó esta clase | mensaje neutro, no es un error |
+| `INSUFFICIENT_BALANCE` | puntos insuficientes para el canje | mostrar cuántos faltan |
+
+No hay `PACKAGE_EXPIRED` ni `INVALID_REDEMPTION`: hoy ninguna ruta distingue
+esos casos. Los paquetes vencidos simplemente no se eligen para consumo, y los
+errores de canje caen en `NOT_FOUND`, `FORBIDDEN` o `INSUFFICIENT_BALANCE`.
+Se agregarán cuando el comportamiento del cliente los necesite.
 
 ---
 
@@ -65,17 +104,18 @@ controlar el código de estado de forma confiable.
 #### `auth.login`
 ```jsonc
 // in
-{ "telefono": "573001234567", "pin": "4821" }
+{ "phone": "573001234567", "pin": "4821" }
 // out
-{ "token": "…", "expiraEn": "2026-08-30T…", 
-  "perfil": { "alumnoId": "AL-0042", "nombre": "Marcela", "rol": "ALUMNO" } }
+{ "token": "…", "expiresAt": "2026-08-30T…",
+  "profile": { "id": "AL-0042", "studentId": "AL-0042",
+               "firstName": "Marcela", "lastName": "Ríos", "role": "ALUMNO" } }
 ```
 
 #### `auth.verificar`
-Valida el token guardado al abrir la app. Devuelve el mismo `perfil`.
+Valida el token guardado al abrir la app. Devuelve `profile` y `expiresAt`.
 
 #### `auth.cambiarPin`
-`{ "pinActual": "4821", "pinNuevo": "9013" }`
+`{ "currentPin": "4821", "newPin": "9013" }` → `{ "ok": true }`
 
 ---
 
@@ -87,27 +127,43 @@ cada round-trip a Apps Script cuesta ~600 ms.
 
 ```jsonc
 {
-  "alumno": { "alumnoId": "AL-0042", "nombre": "Marcela Ríos", "nivel": "INTERMEDIO" },
-  "clasesDisponibles": 5,
-  "paquetes": [
-    { "paqueteId": "PQ-0187", "nombre": "Paquete 8 clases",
-      "saldo": 5, "total": 8, "vence": "2026-09-14", "diasParaVencer": 45 }
+  "student": { "studentId": "AL-0042", "firstName": "Marcela", "lastName": "Ríos",
+               "level": "INTERMEDIO", "danceRole": "SEGUIDOR" },
+  "availableClasses": 5,
+  "packages": [
+    { "packageId": "PQ-0187", "name": "Paquete 8 clases", "balance": 5, "total": 8,
+      "expiresOn": "2026-09-14", "daysUntilExpiry": 45,
+      "expired": false, "frozen": false }
   ],
-  "puntos": { "saldo": 340, "nivel": "PLATA", "puntosParaSiguienteNivel": 160 },
-  "racha": { "semanasConsecutivas": 3, "asistenciasEsteMes": 6 },
-  "ultimaAsistencia": "2026-07-28T19:05:00-05:00",
-  "proximasClases": [ { "claseId": "…", "nombre": "…", "fecha": "…", "hora": "19:00" } ],
-  "avisos": [ { "tipo": "VENCIMIENTO", "mensaje": "Tu paquete vence en 45 días" } ]
+  "points": { "balance": 340, "tier": "PLATA", "label": "Plata",
+              "nextTier": "Oro", "pointsToNextTier": 160,
+              "progress": 32, "discount": 0.05 },
+  "streak": { "consecutiveWeeks": 3, "attendancesThisMonth": 6,
+              "totalAttendances": 47 },
+  "lastAttendance": "2026-07-28T19:05:00-05:00",
+  "upcomingClasses": [
+    { "classId": "CL-…", "name": "Tango salón intermedio", "date": "2026-08-03",
+      "startTime": "19:00", "endTime": "20:30", "level": "INTERMEDIO",
+      "teacher": "Ana", "capacity": 20, "attendeeCount": 12 }
+  ],
+  "notices": [
+    { "type": "EXPIRING_SOON", "severity": "MEDIUM",
+      "message": "Tu paquete vence en 5 días" }
+  ]
 }
 ```
 
+`notices[].type`: `NO_CLASSES` | `EXPIRING_SOON` | `ANNIVERSARY`.
+`notices[].severity`: `HIGH` | `MEDIUM` | `CELEBRATION`.
+
 #### `alumno.historial`
-`{ "desde": "2026-01-01", "hasta": "2026-07-30" }` → lista de asistencias con
-clase, profesor y puntos ganados.
+`{ "from": "2026-01-01", "to": "2026-07-30" }` →
+`{ "total": 47, "items": [ { "attendanceId", "date", "className", "teacher",
+"time", "points", "consumptionType", "status" } ] }`
 
 #### `alumno.actualizarPerfil`
-Campos editables por el propio alumno: `email`, `fechaNacimiento`, `rol`,
-`aceptaWhatsapp`.
+Campos editables por el propio alumno: `email`, `birthDate`, `danceRole`,
+`acceptsWhatsapp`. Cualquier otro campo se ignora en silencio.
 
 ---
 
@@ -116,15 +172,21 @@ Campos editables por el propio alumno: `email`, `fechaNacimiento`, `rol`,
 #### `checkin.crear`
 ```jsonc
 // in
-{ "codigo": "384712" }            // del QR o dictado por recepción
+{ "code": "384712" }            // del QR o dictado por recepción
 // out
-{ "asistenciaId": "AS-001204",
-  "clase": { "nombre": "Tango salón intermedio", "hora": "19:00" },
-  "clasesRestantes": 4,
-  "puntosGanados": 10,
-  "bonus": { "tipo": "RACHA", "puntos": 25, "mensaje": "¡4 semanas seguidas!" },
-  "mensaje": "¡Bienvenida, Marcela! Te quedan 4 clases." }
+{ "attendanceId": "AS-001204",
+  "danceClass": { "classId": "CL-…", "name": "Tango salón intermedio", "time": "19:00" },
+  "consumptionType": "PAQUETE",
+  "remainingClasses": 4,
+  "earnedPoints": 10,
+  "bonus": { "type": "RACHA", "points": 25, "message": "¡4 semanas seguidas! +25 puntos" },
+  "notice": null,
+  "message": "¡Bienvenid@, Marcela! Te quedan 4 clases." }
 ```
+
+`bonus` es `null` cuando no hubo hito de racha. `notice` trae texto solo cuando
+el alumno marcó sin paquete; en ese caso `consumptionType` es `SIN_PAQUETE` y la
+respuesta sigue siendo `ok: true`.
 
 Secuencia en el backend, dentro de un `LockService.getScriptLock()`:
 
@@ -140,41 +202,93 @@ Secuencia en el backend, dentro de un `LockService.getScriptLock()`:
 7. Escribir en `Log`.
 
 #### `checkin.codigoActual` *(rol recepción)*
-Devuelve el código rotativo vigente y sus segundos restantes, para pintar el QR.
+```jsonc
+{ "code": "384712", "secondsRemaining": 47,
+  "classInProgress": { "classId": "CL-…", "name": "…", "date": "2026-08-03",
+                       "startTime": "19:00", "teacherId": "PR-01" } }
+```
+`classInProgress` es `null` si no hay ninguna clase abierta.
 
 ---
 
 ### Recepción
 
-| Acción | Payload | Qué hace |
+| Acción | Petición | Respuesta |
 |---|---|---|
-| `recepcion.buscarAlumno` | `{ "q": "marce" }` | busca por nombre o teléfono |
-| `recepcion.crearAlumno` | datos del alumno | genera `alumnoId` y PIN, devuelve el `wa.me` armado |
-| `recepcion.venderPaquete` | `{ alumnoId, tipoPaqueteId, valorPagado, medio, referencia }` | crea `Paquete` + `Pago` + puntos por compra |
-| `recepcion.checkinManual` | `{ alumnoId, claseId }` | check-in con `metodo = MANUAL` |
-| `recepcion.anularAsistencia` | `{ asistenciaId, motivo }` | devuelve la clase y revierte los puntos |
-| `recepcion.congelarPaquete` | `{ paqueteId, dias, motivo }` | corre el vencimiento |
-| `recepcion.salaEnVivo` | — | quién marcó en la clase en curso |
-| `recepcion.aprobarCanje` | `{ canjeId }` | descuenta puntos y baja stock |
-| `recepcion.abrirClase` / `cerrarClase` | `{ claseId }` | cambia estado a `EN_CURSO` / `FINALIZADA` |
+| `recepcion.buscarAlumno` | `{ query }` | `{ results: [{ studentId, name, phone, status, level, availableClasses, points }] }` |
+| `recepcion.fichaAlumno` | `{ studentId }` | `{ student, availableClasses, points, streak, packages, attendances }` |
+| `recepcion.crearAlumno` | `{ firstName, lastName, phone, email?, birthDate?, danceRole?, level?, referredBy?, dataConsent, acceptsWhatsapp, notes? }` | `{ studentId, pin, whatsappUrl }` |
+| `recepcion.venderPaquete` | `{ studentId, packageTypeId, amountPaid, paymentMethod, reference?, notes? }` | `{ packageId, paymentId, addedClasses, availableClasses, expiresOn, grantedPoints, whatsappUrl }` |
+| `recepcion.checkinManual` | `{ studentId, classId? }` | igual que `checkin.crear` |
+| `recepcion.anularAsistencia` | `{ attendanceId, reason }` | `{ ok, availableClasses }` |
+| `recepcion.congelarPaquete` | `{ packageId, days, reason? }` | `{ packageId, newExpiryDate }` |
+| `recepcion.salaEnVivo` | — | `{ danceClass, total, attendees: [{ attendanceId, studentId, name, time, method, consumptionType, alert, remainingClasses }] }` |
+| `recepcion.abrirClase` / `cerrarClase` | `{ classId }` | `{ classId, status }` |
+| `recepcion.aprobarCanje` | `{ redemptionId }` | `{ redemptionId, remainingBalance }` |
+
+`pin` solo se devuelve al crear el alumno, una única vez. No se almacena en
+claro ni se puede volver a consultar.
 
 ---
 
 ### Puntos
 
-- `puntos.catalogo` → premios disponibles para el nivel del alumno.
-- `puntos.solicitarCanje` `{ premioId }` → crea el canje en estado `PENDIENTE`;
-  lo aprueba recepción en el mostrador.
-- `puntos.movimientos` → libro mayor del alumno.
+#### `puntos.catalogo`
+```jsonc
+{ "balance": 340,
+  "tier": { "tier": "PLATA", "label": "Plata", "discount": 0.05,
+            "earnedLast12Months": 460, "nextTier": "Oro",
+            "pointsToNextTier": 340, "progress": 32 },
+  "rewards": [
+    { "rewardId": "PR-03", "name": "Clase suelta de regalo",
+      "description": "…", "pointsCost": 350, "stock": 5,
+      "minimumTier": "PLATA", "tierLocked": false,
+      "affordable": false, "missingPoints": 10 }
+  ] }
+```
+
+#### `puntos.movimientos`
+`{ "balance": 340, "movements": [ { "movementId", "date", "points", "reason",
+"description" } ] }` — `reason` usa el vocabulario almacenado
+(`ASISTENCIA`, `RACHA`, `COMPRA`, `CANJE`, …).
+
+#### `puntos.solicitarCanje`
+`{ "rewardId": "PR-03" }` → `{ "redemptionId", "reward", "pointsCost", "message" }`.
+Crea el canje en `PENDIENTE`; lo aprueba recepción en el mostrador.
+
+---
+
+### Agenda
+
+`agenda.proximas` `{ "days": 7 }` → `{ "classes": [ …toClassDto… ] }`
 
 ---
 
 ### Admin
 
-- `admin.kpis` `{ "mes": "2026-07" }` → ingresos, ingreso diferido, activos,
-  altas, bajas, ocupación por clase, top profesores.
-- `admin.alumnosEnRiesgo` → sin venir hace ≥ `DIAS_RIESGO_FUGA` con saldo > 0.
-- `admin.exportarContable` `{ "mes": "2026-07" }` → filas listas para el contador.
+#### `admin.kpis`
+`{ "month": "2026-07" }` →
+```jsonc
+{ "month": "2026-07",
+  "current":  { "cash", "recognizedRevenue", "cashByMethod", "cashByConcept",
+                "activeStudents", "signups", "attendances", "classesDelivered",
+                "packagesSold", "averageTicket", "revenuePerActiveStudent",
+                "attendancesPerStudent" },
+  "previous": { … mismo shape … },
+  "deferredRevenue": { "amount": 4_820_000, "pendingClasses": 137 },
+  "occupancyByClass": [ { "className", "sessions", "attendees", "capacity",
+                          "averageAttendees", "occupancy" } ] }
+```
+
+#### `admin.alumnosEnRiesgo`
+`{ "days": 21, "total": 8, "students": [ { "studentId", "name", "phone",
+"daysAbsent", "lastAttendance", "availableClasses", "whatsappUrl" } ] }`
+
+#### `admin.exportarContable`
+`{ "month": "2026-07" }` → `{ "month", "total", "rows", "csv" }`.
+Cada fila: `paymentId, date, student, concept, packageId, amount,
+paymentMethod, reference, status`. Las cabeceras del CSV usan esos mismos
+nombres en inglés.
 
 ---
 
@@ -188,3 +302,17 @@ Devuelve el código rotativo vigente y sus segundos restantes, para pintar el QR
 - Reintentar una sola vez ante error de red, nunca ante error de negocio.
 - El `apiKey` va en el bundle del frontend, así que **no es un secreto**: solo
   filtra tráfico casual. La autorización real la da el `token` y el rol.
+- Los valores de enum que vienen de las hojas (`ACTIVO`, `SIN_PAQUETE`, `PLATA`)
+  llegan en español. Traducirlos para mostrar es trabajo del frontend.
+
+## Dónde vive el mapeo
+
+La traducción entre las columnas en español de las hojas y los campos en inglés
+del API está toda en
+[`backend/apps-script/Mappers.gs`](../backend/apps-script/Mappers.gs), en
+funciones puras. Una fila de hoja que llegue al cliente sin pasar por un mapper
+es una fuga de contrato.
+
+Los nombres de campo están cubiertos por
+[`backend/tests/contract.test.js`](../backend/tests/contract.test.js), que corre
+con `node` sin dependencias.

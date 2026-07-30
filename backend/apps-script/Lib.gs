@@ -18,7 +18,7 @@ function spreadsheet_() {
 
 function sheet_(name) {
   var s = spreadsheet_().getSheetByName(name);
-  if (!s) throw new AppError('NO_ENCONTRADO', 'No existe la hoja ' + name);
+  if (!s) throw new AppError('NOT_FOUND', 'No existe la hoja ' + name);
   return s;
 }
 
@@ -103,7 +103,7 @@ function config_(key, fallback) {
   var value = configCache_[key];
   if (value === undefined || value === '') {
     if (fallback === undefined) {
-      throw new AppError('DATOS_INVALIDOS', 'Falta la clave de Config: ' + key);
+      throw new AppError('VALIDATION_ERROR', 'Falta la clave de Config: ' + key);
     }
     return fallback;
   }
@@ -218,10 +218,13 @@ function safeEquals_(a, b) {
 
 // ---------------------------------------------------------------- errors
 
-/** `code` is part of the public API contract and stays in Spanish for now. */
+/**
+ * `code` is the stable, machine-readable part of the contract and is English.
+ * `message` is meant to be shown to the user and stays in Spanish.
+ */
 function AppError(code, message) {
-  this.codigo = code;
-  this.mensaje = message || code;
+  this.code = code;
+  this.message = message || code;
   this.isAppError = true;
 }
 
@@ -248,7 +251,7 @@ function log_(level, user, action, detail) {
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) {
-    throw new AppError('DATOS_INVALIDOS', 'El sistema está ocupado, intenta de nuevo');
+    throw new AppError('VALIDATION_ERROR', 'El sistema está ocupado, intenta de nuevo');
   }
   try {
     configCache_ = null; // reload config inside the critical section

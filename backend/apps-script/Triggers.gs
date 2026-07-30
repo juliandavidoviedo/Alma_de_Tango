@@ -131,16 +131,16 @@ function sendDailyDigest_() {
     '<ul>' +
     '<li><b>' + attendances.length + '</b> asistencias</li>' +
     '<li><b>$' + cash.toLocaleString('es-CO') + '</b> en caja (' + payments.length + ' pagos)</li>' +
-    '<li>Ingreso diferido: <b>$' + deferred.monto.toLocaleString('es-CO') + '</b> (' +
-        deferred.clasesPendientes + ' clases por dictar)</li>' +
+    '<li>Ingreso diferido: <b>$' + deferred.amount.toLocaleString('es-CO') + '</b> (' +
+        deferred.pendingClasses + ' clases por dictar)</li>' +
     '<li>Alumnos en riesgo: <b>' + atRisk.total + '</b></li>' +
     '</ul>';
 
   if (atRisk.total) {
     html += '<h3>A quién llamar</h3><ul>' +
-      atRisk.alumnos.slice(0, 10).map(function (a) {
-        return '<li>' + a.nombre + ' — ' + a.diasSinVenir + ' días, ' +
-               a.clasesDisponibles + ' clases · <a href="' + a.whatsappUrl + '">WhatsApp</a></li>';
+      atRisk.students.slice(0, 10).map(function (a) {
+        return '<li>' + a.name + ' — ' + a.daysAbsent + ' días, ' +
+               a.availableClasses + ' clases · <a href="' + a.whatsappUrl + '">WhatsApp</a></li>';
       }).join('') + '</ul>';
   }
 
@@ -168,18 +168,18 @@ function writeMonthlySummary_(month) {
     var existing = findIn_('_ResumenMensual', function (row) { return String(row.mes) === month; });
     var summary = {
       mes: month,
-      caja: kpis.caja,
-      ingresoReconocido: kpis.ingresoReconocido,
-      ingresoDiferido: deferred.monto,
-      alumnosActivos: kpis.alumnosActivos,
-      altas: kpis.altas,
-      asistencias: kpis.asistencias,
-      clasesDictadas: kpis.clasesDictadas,
-      paquetesVendidos: kpis.paquetesVendidos,
-      ticketPromedio: kpis.ticketPromedio,
-      efectivo: kpis.cajaPorMedio.EFECTIVO || 0,
-      transferencia: (kpis.cajaPorMedio.TRANSFERENCIA || 0) + (kpis.cajaPorMedio.NEQUI || 0) +
-                     (kpis.cajaPorMedio.DAVIPLATA || 0),
+      caja: kpis.cash,
+      ingresoReconocido: kpis.recognizedRevenue,
+      ingresoDiferido: deferred.amount,
+      alumnosActivos: kpis.activeStudents,
+      altas: kpis.signups,
+      asistencias: kpis.attendances,
+      clasesDictadas: kpis.classesDelivered,
+      paquetesVendidos: kpis.packagesSold,
+      ticketPromedio: kpis.averageTicket,
+      efectivo: kpis.cashByMethod.EFECTIVO || 0,
+      transferencia: (kpis.cashByMethod.TRANSFERENCIA || 0) + (kpis.cashByMethod.NEQUI || 0) +
+                     (kpis.cashByMethod.DAVIPLATA || 0),
       generadoEl: nowIso_()
     };
 

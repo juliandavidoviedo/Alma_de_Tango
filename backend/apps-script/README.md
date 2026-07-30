@@ -16,28 +16,49 @@ API JSON sobre el spreadsheet de Alma de Tango.
 | `FrontDesk.gs` | alta de alumnos, venta, correcciones, sala en vivo |
 | `Admin.gs` | KPIs, riesgo de fuga, exportación contable |
 | `Triggers.gs` | generación de clases, cierre mensual, alertas, respaldo |
+| `Mappers.gs` | funciones puras: fila de hoja (español) → DTO del API (inglés) |
 
 ## Convención de idioma
 
-**Código en inglés, datos y usuario en español.**
+**Código y contrato en inglés. Datos y usuario en español.**
 
 | Capa | Idioma | Ejemplo |
 |---|---|---|
-| Funciones, variables, constantes, comentarios | inglés | `recordAttendance_`, `classBalance_` |
+| Funciones, variables, constantes, comentarios | inglés | `recordAttendance_` |
 | Nombres de archivo | inglés | `FrontDesk.gs` |
+| Campos de petición y respuesta del API | inglés | `availableClasses` |
+| Códigos de error | inglés | `INSUFFICIENT_BALANCE` |
+| Claves del sobre de error | inglés | `code`, `message` |
+| Enums inventados por el API | inglés | `NO_CLASSES`, `HIGH` |
 | Nombres de hoja y de columna | español | `Alumnos`, `clasesUsadas` |
 | Valores de enum en las hojas | español | `ACTIVO`, `SIN_PAQUETE` |
 | Claves de `Config` | español | `PUNTOS_POR_ASISTENCIA` |
-| Nombres de acción del API | español | `checkin.crear` |
-| Campos de respuesta del API | español | `clasesDisponibles` |
-| Códigos de error | español | `SALDO_INSUFICIENTE` |
+| **Nombres de acción del API** | **español** | `checkin.crear` |
 | Mensajes al usuario | español | `'Te quedan 4 clases'` |
 
-Las tres últimas filas son **contrato público**. Cambiarlas exige documentar el
-impacto y un plan de migración antes de tocar el código.
+Los nombres de acción quedaron en español a propósito: son identificadores de
+enrutamiento y se traducen junto con la estrategia de versionado del API.
 
-Un objeto literal puede mezclar ambos idiomas cuando mapea a una hoja: la clave
-es el nombre de la columna (español), el valor viene de una variable en inglés.
+### La frontera
+
+`Mappers.gs` es el único lugar donde convive el vocabulario de las hojas con el
+del API. Un objeto literal mezcla ambos idiomas solo cuando escribe a una hoja:
+la clave es el nombre de la columna (español), el valor viene de una variable
+en inglés.
+
+> **Una fila de hoja que llegue al cliente sin pasar por un mapper es una fuga
+> de contrato.** Los DTO además descartan `_row`, el cursor interno.
+
+## Pruebas de contrato
+
+```bash
+node backend/tests/contract.test.js
+```
+
+Corre sobre Node pelado, sin dependencias ni framework: carga `Lib.gs` y
+`Mappers.gs` en un sandbox con un stub mínimo de `Utilities` y verifica los
+nombres de campo de cada DTO. Si alguien renombra una clave, esto falla antes
+que el frontend.
 
 ## Instalación
 

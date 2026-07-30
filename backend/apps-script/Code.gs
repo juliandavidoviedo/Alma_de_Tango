@@ -56,17 +56,17 @@ function doPost(e) {
     action = body.action || '';
 
     if (!safeEquals_(body.apiKey || '', config_('API_KEY'))) {
-      throw new AppError('API_KEY_INVALIDA', 'Clave de API inválida');
+      throw new AppError('INVALID_API_KEY', 'Clave de API inválida');
     }
 
     var route = ROUTES[action];
-    if (!route) throw new AppError('NO_ENCONTRADO', 'Acción desconocida: ' + action);
+    if (!route) throw new AppError('NOT_FOUND', 'Acción desconocida: ' + action);
 
     var ctx = { session: null };
     if (!route.isPublic) {
       ctx.session = verifyToken_(body.token);
-      if (route.roles.indexOf(ctx.session.rol) === -1) {
-        throw new AppError('SIN_PERMISO', 'Tu usuario no puede hacer esta acción');
+      if (route.roles.indexOf(ctx.session.role) === -1) {
+        throw new AppError('FORBIDDEN', 'Tu usuario no puede hacer esta acción');
       }
     }
 
@@ -74,12 +74,12 @@ function doPost(e) {
 
   } catch (err) {
     if (err && err.isAppError) {
-      return respond_({ ok: false, error: { codigo: err.codigo, mensaje: err.mensaje } });
+      return respond_({ ok: false, error: { code: err.code, message: err.message } });
     }
     log_('ERROR', '', action, String(err && err.stack || err));
     return respond_({
       ok: false,
-      error: { codigo: 'ERROR_INTERNO', mensaje: 'Ocurrió un error inesperado' }
+      error: { code: 'INTERNAL_ERROR', message: 'Ocurrió un error inesperado' }
     });
   }
 }
@@ -88,7 +88,7 @@ function doPost(e) {
  * GET only proves the deployment is alive. It exposes no data.
  */
 function doGet() {
-  return respond_({ ok: true, data: { servicio: 'alma-platform', hora: nowIso_() } });
+  return respond_({ ok: true, data: { service: 'alma-platform', time: nowIso_() } });
 }
 
 function respond_(payload) {
