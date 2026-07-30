@@ -1,0 +1,225 @@
+# PROJECT_CONTEXT
+
+Living state of the Alma Platform project. Read this first at the start of a
+session; the detailed reasoning lives in [`docs/`](docs/).
+
+**Last updated:** 2026-07-30
+
+---
+
+## Product
+
+**Alma Platform** — SaaS for dance academies.
+**First customer:** Alma de Tango (Bogotá).
+**Stage:** MVP, nothing deployed.
+
+The platform is the product; Alma de Tango is the first tenant, not the target.
+Every decision must survive a second academy.
+
+---
+
+## Architecture decisions
+
+### Settled
+
+| # | Decision | Rationale |
+|---|---|---|
+| 1 | **Google Sheets as the database** | The front desk already lives there and can fix anomalies by hand. Zero cost. Looker Studio connects natively. Migrate to Supabase at ~300 active students or ~150 daily check-ins. See [`docs/01`](docs/01-arquitectura.md). |
+| 2 | **Google Apps Script as the API** | Single POST endpoint, action-routed. Avoids the CORS preflight Apps Script mishandles. |
+| 3 | **Lovable + React + TypeScript frontend** | Not started. Prompts ready in [`docs/04`](docs/04-prompts-lovable.md). |
+| 4 | **Phone + PIN authentication** | The audience spans ages 20–70. Passwords are where adoption dies. HMAC-signed stateless tokens; PINs stored only as `SHA-256(pin + salt)`. |
+| 5 | **Rotating 90-second QR for check-in** | A static QR gets photographed and shared. Homegrown TOTP + class time window + one-attendance-per-class constraint. |
+| 6 | **Never block a student at the door** | No balance → record as `SIN_PAQUETE`, flag it red on the front-desk board, return `ok: true`. The counter resolves it. |
+| 7 | **Nothing is deleted** | Voiding writes `estado = ANULADO` and a reversing entry. Accounting auditability requires it. |
+| 8 | **Deferred revenue tracked separately from cash** | Prepaid classes are a liability until delivered. See [`docs/06`](docs/06-comercial-y-contable.md). |
+| 9 | **Code and API contract in English; data and user-facing text in Spanish** | See the language table in [`backend/apps-script/README.md`](backend/apps-script/README.md). |
+| 10 | **`Mappers.gs` is the only Spanish↔English boundary** | Sheet rows never reach the client raw. A row on the wire without a mapper is a contract leak. |
+| 11 | **Action names are `domain.verb` lowerCamelCase** | 26 routes, frozen and test-enforced. |
+
+### Approved, not yet implemented
+
+| # | Decision | Notes |
+|---|---|---|
+| 12 | **Multi-tenancy: one spreadsheet per tenant + a central Registry** | Physical isolation; a cross-tenant leak cannot happen by forgetting a filter. Backend becomes standalone and resolves the tenant's spreadsheet via `openById`. Scope changes `spreadsheets.currentonly` → `spreadsheets`. |
+| 13 | **The client never sends `spreadsheetId`** | Before auth, `auth.login` may take `tenantSlug`. After auth, `tenantId` from the verified token is the source of truth. A conflicting `tenantSlug` returns `403 TENANT_MISMATCH`. A `tenantId` in the request body is never trusted. |
+| 14 | **Secrets live in `PropertiesService`, never in a sheet** | `PLATFORM_TOKEN_SECRET`, `TENANT_<ID>_QR_SECRET`, `TENANT_<ID>_API_KEY`. `PlatformConfig` and tenant `Config` hold non-sensitive values only. Secrets never appear in API responses or logs. |
+| 15 | **IDs are unique per tenant, not globally** | `AL-0042` means nothing without a tenant. No query may join across two spreadsheets assuming uniqueness. |
+| 16 | **Triggers isolate tenant failures** | One failing tenant must not stop the others. |
+| 17 | **Registry lookups use `CacheService`, status always revalidated** | Suspended or inactive tenants are rejected before route execution. |
+| 18 | **No provisioning UI yet** | Onboarding a tenant is a Registry row plus a template copy, done by hand. |
+
+---
+
+## Completed milestones
+
+### M0 — Planning ✅ `f265770`
+Nine documents: scope, architecture, Sheets data model, API contract, Lovable
+prompts, loyalty program, commercial/accounting model, 4-week roadmap, cost
+analysis. Plus a working Apps Script backend (~1,800 lines).
+
+### M1 — English internals ✅ `878031c`
+All functions, variables, constants and comments translated. Four modules
+renamed: `Alumnos.gs`→`Students.gs`, `Checkin.gs`→`CheckIn.gs`,
+`Puntos.gs`→`Loyalty.gs`, `Recepcion.gs`→`FrontDesk.gs`.
+
+### M2 — English API contract ✅ `3808435`
+Request/response fields, error codes and the error envelope
+(`{codigo,mensaje}` → `{code,message}`) translated. `Mappers.gs` added as the
+storage↔contract boundary. `package.json` and the dependency-free contract test
+suite added.
+
+### M3 — English route names ✅ `dfcc1fc`
+All 26 action names renamed to `domain.verb`. `routes.test.js` added, enforcing
+the frozen route set and the absence of every legacy name in both code and docs.
+
+---
+
+## Repository status
+
+**Branch:** `claude/alma-tango-crm-mvp-uir05o`
+**Remote:** `juliandavidoviedo/Alma_de_Tango` (default branch `main` is still empty)
+**Working tree:** clean, fully pushed.
+
+```
+dfcc1fc  refactor(api): translate route action names to English
+3808435  refactor(api): translate public API contract to English
+878031c  refactor(api): translate internal identifiers to English
+f265770  Plan del MVP de CRM para Alma de Tango + backend Apps Script
+```
+
+`f265770` and `878031c` are authored `Julian Oviedo <juliandavidoviedo@gmail.com>`
+by agreement and must not be rewritten.
+
+```
+backend/apps-script/   10 .gs modules + appsscript.json + README
+backend/tests/         contract.test.js, routes.test.js
+docs/                  00–08
+package.json           v0.2.0, private, zero dependencies
+```
+
+### Tests
+
+```
+npm test        →  58/58 checks passed
+  test:contract →  35/35   DTO field names + mapping behavior
+  test:routes   →  23/23   route registry, handlers, naming, legacy absence, docs sync
+```
+
+No framework, no dependencies, no `npm install` required.
+
+### Standing validation commands
+
+```bash
+npm test
+# syntax
+cd backend/apps-script && for f in *.gs; do cp "$f" /tmp/v.js && node --check /tmp/v.js || echo "FAIL $f"; done
+# architecture: SpreadsheetApp must not escape core infrastructure
+grep -rln SpreadsheetApp --include=*.gs backend/apps-script | grep -v Lib.gs
+```
+
+---
+
+## Next recommended milestone
+
+### M4 — Multi-tenancy, in this commit order
+
+Each commit must pass syntax, route and architecture checks independently.
+Do not squash.
+
+1. `refactor(core): split Lib.gs into single-responsibility modules`
+   → `core/SheetRepository.gs`, `core/Errors.gs`, `core/Crypto.gs`,
+     `core/DateTime.gs`, `core/Logger.gs`, `core/Secrets.gs`
+2. `feat(core): add tenant registry and context resolution`
+3. `refactor(core): inject tenant repository into all handlers`
+4. `feat(auth): scope session tokens to tenant`
+5. `feat(triggers): iterate active tenants`
+6. `docs(adr): record tenancy and secret-management decisions`
+
+**PR title:** `refactor(core): restructure backend for multi-tenancy`
+
+Commit 3 is the largest and the only one carrying real risk.
+
+**Required tests before M4 is done:**
+
+1. tenant A token + tenant B slug → `TENANT_MISMATCH`
+2. tenant A token cannot reach tenant B's spreadsheet
+3. inactive tenant → `TENANT_INACTIVE`
+4. unknown slug → `TENANT_NOT_FOUND`
+5. invalid token signature → `UNAUTHORIZED`
+6. a trigger failure in tenant A does not stop tenant B
+7. `grep` confirms no `SpreadsheetApp` outside core infrastructure
+
+Only #1 and #2 really matter — they are the isolation guarantee.
+
+---
+
+## Open architectural decisions
+
+| Question | Context | Impact |
+|---|---|---|
+| **Do sheet enum values stay Spanish forever?** | `ACTIVO`, `SIN_PAQUETE`, `PLATA` ship to the client as-is; the frontend owns display translation. Changing this means renaming stored data and touching Looker Studio. | Medium — decide before the frontend is built |
+| **Where do `CONFLICT`-class errors go?** | `VALIDATION_ERROR` currently covers two genuine conflicts: "asistencia ya anulada" and "ya existe un alumno con ese teléfono". Reclassifying is a behavior change, not a rename. | Low |
+| **Are `PACKAGE_EXPIRED` / `INVALID_REDEMPTION` needed?** | Not created — no current path distinguishes them. Add when a client behavior needs the distinction. | Low |
+| **Tenant resolution for the front desk** | A staff member with accounts at two academies would need a tenant switcher. Not modelled. | Low until the second tenant |
+| **Where do sheet-level API keys live post-M4?** | Decision 14 moves them to `PropertiesService`, but the naming convention (`TENANT_<ID>_API_KEY`) must survive a tenant ID change. | Medium — settle during M4 commit 2 |
+| **Does the MVP ship one tenant or many?** | Assumed: architecture ready, runtime single-tenant. Never explicitly confirmed. | High if wrong — changes M4 scope by 2–3 weeks |
+
+---
+
+## Known risks
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| **The front desk reverts to the notebook** | High | The week of parallel operation in the roadmap is non-negotiable. The panel must visibly save them work. |
+| **Initial data migration is underestimated** | High | 6–8 hours with the receptionist present. Direction signs off on a cutoff date. |
+| **Nothing has ever run** | High | The backend has never executed against a real spreadsheet. Syntax and contract tests prove structure, not behavior. First deploy will surface real bugs. |
+| **M4 commit 3 touches every handler** | Medium | Smallest possible commits; isolation tests before merge. |
+| **Points program cost runs away** | Medium | Cap at 3% of monthly revenue, 12-month expiry, reviewed at close. |
+| **Older students never adopt the portal** | Medium | Manual check-in never goes away; the QR works from the native camera. |
+| **Apps Script concurrency ceiling** | Medium | `LockService` plus a defined migration threshold. |
+| **Single technical dependency** | Medium | Everything documented here and in `docs/`; Sheets stays readable without code. |
+| **Lovable free tier throttles the build** | Low | ~USD 25 for one month, then export to GitHub and drop the dependency. |
+
+---
+
+## TODO
+
+### Now — M4 multi-tenancy
+- [ ] Confirm: MVP runtime is single-tenant, architecture multi-tenant
+- [ ] Split `Lib.gs` into `core/` single-responsibility modules
+- [ ] `core/Secrets.gs` + documented secret naming convention
+- [ ] Registry spreadsheet schema + tenant provisioning runbook (no UI)
+- [ ] `core/Registry.gs` with `CacheService` and status revalidation
+- [ ] `core/TenantContext.gs` — token wins over request, `TENANT_MISMATCH` on conflict
+- [ ] Inject `ctx.repo` into every handler; remove all direct sheet access
+- [ ] Scope session tokens to tenant
+- [ ] Triggers iterate active tenants with per-tenant failure isolation
+- [ ] Isolation tests 1–7
+- [ ] `docs/09-multi-tenancy.md`, `docs/adr/0001`, `docs/adr/0002`
+- [ ] Switch `appsscript.json` scope to `spreadsheets`
+
+### Before first deploy
+- [ ] Create the Alma de Tango spreadsheet with all 13 sheets
+- [ ] Load catalogs: `TiposPaquete`, `Profesores`, `Horarios`, `Premios`, `Config`
+- [ ] Migrate the student roster and current package balances
+- [ ] Sheet data validation and conditional formatting
+- [ ] Deploy as Web App, run `installTriggers()` once
+- [ ] Smoke test with `curl -L`: login → summary → check-in
+
+### Frontend
+- [ ] Lovable project, prompts 0–9 from `docs/04`
+- [ ] Verify prompts against the English contract before pasting
+- [ ] Test on an old Android and an iPhone
+- [ ] Connect the Lovable repo to GitHub on day one
+
+### Operations
+- [ ] Looker Studio, 4 pages
+- [ ] Habeas data policy published (Ley 1581 de 2012)
+- [ ] One-page offline contingency procedure for the front desk
+- [ ] Week of parallel operation against the notebook
+
+### Deferred
+- [ ] Decide the fate of Spanish enum values on the wire
+- [ ] Egress and teacher payroll modelling
+- [ ] Booking with waitlist and a no-show policy
+- [ ] Teacher portal

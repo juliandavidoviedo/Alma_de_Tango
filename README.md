@@ -11,6 +11,9 @@ datos y **Lovable** como frontend, con integraciones de costo cero.
 
 ## Documentación
 
+**Empieza por [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md)** — estado vivo del
+proyecto: decisiones vigentes, hitos cerrados, siguiente hito, riesgos y TODO.
+
 | Doc | Contenido |
 |---|---|
 | [`docs/00-vision-y-alcance.md`](docs/00-vision-y-alcance.md) | Problema, usuarios, alcance del MVP y qué queda fuera |
