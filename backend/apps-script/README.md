@@ -1,0 +1,80 @@
+# Backend — Google Apps Script
+
+API JSON sobre el spreadsheet de Alma de Tango.
+
+## Archivos
+
+| Archivo | Contenido |
+|---|---|
+| `appsscript.json` | manifiesto (zona horaria, permisos) |
+| `Code.gs` | `doPost`, router de acciones, respuesta uniforme |
+| `Lib.gs` | acceso a hojas por nombre de columna, IDs, config, log |
+| `Auth.gs` | login por teléfono + PIN, tokens HMAC, roles |
+| `Alumnos.gs` | resumen, historial, perfil |
+| `Checkin.gs` | código rotativo tipo TOTP y registro de asistencia |
+| `Puntos.gs` | acumulación, niveles, catálogo y canjes |
+| `Recepcion.gs` | alta de alumnos, venta, correcciones, sala en vivo |
+| `Admin.gs` | KPIs, riesgo de fuga, exportación contable |
+| `Triggers.gs` | generación de clases, cierre mensual, alertas, respaldo |
+
+## Instalación
+
+1. Crear el spreadsheet con las hojas de [`../../docs/02-modelo-datos-sheets.md`](../../docs/02-modelo-datos-sheets.md).
+2. En el spreadsheet: **Extensiones → Apps Script**.
+3. Crear un archivo por cada `.gs` de esta carpeta y pegar el contenido.
+4. En **Configuración del proyecto**, marcar *"Mostrar el archivo de manifiesto
+   `appsscript.json`"* y pegar el manifiesto.
+5. Llenar la hoja `Config` (ver abajo).
+6. Ejecutar `instalarTriggers()` una vez desde el editor y autorizar los permisos.
+7. **Implementar → Nueva implementación → Aplicación web**:
+   - Ejecutar como: **yo**
+   - Quién tiene acceso: **cualquier persona**
+8. Copiar la URL `/exec` a `VITE_API_URL` en Lovable.
+
+> Cada vez que se cambie el código hay que crear una **nueva versión** de la
+> implementación; editar el script no actualiza la URL desplegada por sí solo.
+
+## Hoja `Config` — valores requeridos
+
+| clave | valor de ejemplo | descripción |
+|---|---|---|
+| `API_KEY` | `adt_9f3k2...` | filtro de tráfico casual |
+| `SECRETO_TOKEN` | cadena aleatoria de 40+ chars | firma los tokens de sesión |
+| `SECRETO_QR` | cadena aleatoria de 40+ chars | deriva el código rotativo |
+| `PUNTOS_POR_ASISTENCIA` | `10` | |
+| `PUNTOS_RACHA_4` | `25` | |
+| `PUNTOS_RACHA_12` | `80` | |
+| `PUNTOS_REFERIDO` | `150` | |
+| `PUNTOS_CUMPLEANOS` | `50` | |
+| `DIAS_RIESGO_FUGA` | `21` | |
+| `VENTANA_CHECKIN_ANTES_MIN` | `20` | |
+| `VENTANA_CHECKIN_DESPUES_MIN` | `10` | |
+| `VIGENCIA_TOKEN_DIAS_ALUMNO` | `30` | |
+| `VIGENCIA_TOKEN_HORAS_STAFF` | `12` | |
+| `MESES_EXPIRACION_PUNTOS` | `12` | |
+| `EMAIL_ALERTAS` | `direccion@...` | destino del resumen diario; vacío lo desactiva |
+
+Generar los secretos con:
+
+```js
+function generarSecreto() {
+  Logger.log(Utilities.getUuid() + Utilities.getUuid());
+}
+```
+
+## Prueba rápida
+
+```bash
+curl -sS -L -X POST "$URL" \
+  -H 'Content-Type: text/plain;charset=utf-8' \
+  -d '{"action":"auth.login","apiKey":"...","data":{"telefono":"573001234567","pin":"4821"}}'
+```
+
+El `-L` es necesario: Apps Script responde con un redirect a `googleusercontent.com`.
+
+## Nota de seguridad
+
+`API_KEY` viaja en el bundle del frontend, así que **no es un secreto**.
+`SECRETO_TOKEN` y `SECRETO_QR` sí lo son y nunca salen del backend. Los PIN se
+guardan solo como `SHA-256(pin + salt)`. Proteger las columnas `pinHash` y
+`pinSalt` contra edición y lectura por terceros en los permisos de la hoja.
