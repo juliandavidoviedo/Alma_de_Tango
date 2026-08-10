@@ -3,7 +3,7 @@
 Living state of the Alma Platform project. Read this first at the start of a
 session; the detailed reasoning lives in [`docs/`](docs/).
 
-**Last updated:** 2026-07-30
+**Last updated:** 2026-08-10
 
 ---
 
@@ -47,6 +47,10 @@ Every decision must survive a second academy.
 | 16 | **Triggers isolate tenant failures** | One failing tenant must not stop the others. |
 | 17 | **Registry lookups use `CacheService`, status always revalidated** | Suspended or inactive tenants are rejected before route execution. |
 | 18 | **No provisioning UI yet** | Onboarding a tenant is a Registry row plus a template copy, done by hand. |
+| 19 | **Attendance roster is a separate layer from package consumption** | `AsistenciaClase` (new sheet, `docs/02-modelo-datos-sheets.md` §11) tracks EXPECTED/CONFIRMED/PRESENT/ABSENT/LATE/EXCUSED/CANCELLED per (student, class). It never touches `Asistencias`/`Paquetes`/`Puntos` directly — it calls the existing `recordAttendance_` consumption path only when `ATTENDANCE_CONSUMPTION_MODE = ENFORCE`. Confirmation (`Confirmaciones`) is intent; attendance (`AsistenciaClase`) is result — never the same row. |
+| 20 | **`ATTENDANCE_CONSUMPTION_MODE = OBSERVE \| ENFORCE` (Config key)** | Pilot ships in `OBSERVE`: attendance is operationally authoritative but no package/points are touched. `ENFORCE` reuses `recordAttendance_` on PRESENT/LATE at class close. Do not flip to `ENFORCE` until pilot-week attendance accuracy is validated. |
+| 21 | **`EXPECTED` is not derived from `Confirmaciones`** | For the first pilot, reception seeds the expected roster directly as `AsistenciaClase` rows in `EXPECTED`. Confirming only moves an existing row to `CONFIRMED`; it does not create the roster. This keeps expected/confirmed/present as three independent funnel metrics. |
+| 22 | **`ANYONE_ANONYMOUS` Web App access is a connectivity constraint, not the target security model** | Apps Script's CORS preflight handling forces this for the Netlify Function → Apps Script call. Real authorization is `BACKEND_API_KEY` (server-side Netlify env only, never sent to the browser) + session token + role checks in `Code.gs`. **Revisit before any production rollout broader than the controlled pilot** — candidate: `access: DOMAIN` or moving the backend behind a signed-request scheme. Track as a future ADR. |
 
 ---
 
@@ -119,7 +123,77 @@ grep -rln SpreadsheetApp --include=*.gs backend/apps-script | grep -v Lib.gs
 
 ---
 
-## Next recommended milestone
+## Controlled attendance pilot (current priority, supersedes M4 for now)
+
+**Pivot, 2026-08-10:** the concept is validated with Iván (director). The next
+objective is a controlled production pilot with real academy data, scoped to
+one specific operational problem: teachers lose class time taking attendance
+manually. M4 multi-tenancy is deferred — single-tenant is fine for one
+academy's pilot; the frozen 26-route contract already documents the intent to
+scope to `tenantId` later without redesigning callers.
+
+**Business acceptance criterion:** *"A teacher can close the attendance of
+one real class in under 60 seconds, without calling roll, and reception/
+direction immediately see the same authoritative result."*
+
+**Domain:** see `docs/02-modelo-datos-sheets.md` §11 for the full schema —
+new sheets `Salones`, `Confirmaciones`, `AsistenciaClase`; additive columns
+`Profesores.usuarioId`, `Clases.salonId`; new `Config` key
+`ATTENDANCE_CONSUMPTION_MODE`. Nothing existing is renamed; `Asistencias`/
+`Paquetes`/`Puntos` are untouched until `ENFORCE` mode is explicitly enabled.
+
+**Deferred out of pilot scope:** payment processing, package sales UI,
+loyalty, WhatsApp bot, QR check-in, e-commerce, room rental, predictive AI,
+multi-tenancy, full student CRM.
+
+**Commit sequence:**
+
+Backend (`Alma_de_Tango`):
+1. `docs(sheets): define controlled-pilot attendance schema` — this commit.
+2. `feat(classes): add rooms and read-only roster` — `Salones`,
+   `Profesores.usuarioId`, `classes.roster` (read-only).
+3. `feat(classes): add teacher-scoped today's classes` — `classes.today`.
+4. `feat(attendance): add roster state transitions and audit` —
+   `classes.markAllPresent` + `classes.setAttendance`, idempotent under
+   `withLock_`, audited to `Log`.
+5. `feat(attendance): add class closing in OBSERVE mode` —
+   `classes.closeAttendance`: auto-`ABSENT` sweep, `Clases.estado →
+   FINALIZADA`, **no** `recordAttendance_` call while `OBSERVE`.
+6. `feat(admin): add attendance operations dashboard` —
+   `admin.attendanceDashboard` (expected/confirmed/present, occupancy,
+   no-show rate) — kept separate from `admin.kpis`.
+7. `chore(security): move secrets to Script Properties` — `API_KEY`,
+   `SECRETO_TOKEN`, `SECRETO_QR` out of `Config` into `PropertiesService`.
+8. `infra: bootstrap real pilot spreadsheet and deploy Apps Script` — first
+   real deployment; `ANYONE_ANONYMOUS` per decision #22.
+
+Frontend (`juliandavidoviedo-alma-platform-demo`):
+- F1 `feat(config): add demo/pilot API adapters` — `VITE_APP_MODE`,
+  `pilot-api.ts` stub, `mock-api.ts` unchanged.
+- F2 `feat(infra): add Netlify Apps Script proxy` — server-side only, holds
+  `APPS_SCRIPT_URL`/`BACKEND_API_KEY`, never `VITE_*`.
+- F3 `feat(teacher): add today's classes and attendance UX` — new
+  `/teacher` route, the actual pilot deliverable.
+- F4 `feat(reception): add class monitoring and corrections`.
+- F5 `feat(admin): connect attendance operations dashboard`.
+
+Pilot operation:
+- P1 operate controlled real classes in `OBSERVE` mode.
+- P2 enable `ENFORCE` (package consumption) only after attendance accuracy
+  is validated in `OBSERVE`.
+
+**Pilot metrics to capture** (structured data now, no analytics engine):
+teacher attendance-close time, attendance accuracy, number of pilot classes
+run through the platform, manual corrections count, expected vs. confirmed
+vs. present, no-show rate, operational incidents.
+
+**Rollback:** `AsistenciaClase`/`Confirmaciones`/`Salones` are new sheets;
+rolling back means no longer routing teachers to `/teacher` — no data
+migration needed, `Asistencias`/`Paquetes`/`Puntos` were never touched.
+
+---
+
+## Next recommended milestone (deferred behind the attendance pilot)
 
 ### M4 — Multi-tenancy, in this commit order
 

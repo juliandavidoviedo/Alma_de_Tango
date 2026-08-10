@@ -175,12 +175,151 @@ Para el cierre contable. Un paquete puede tener más de un pago (abonos).
 - **`Usuarios`**: `usuarioId`, `nombre`, `telefono`, `rol`
   (`RECEPCION`/`ADMIN`/`PROFESOR`), `pinHash`, `pinSalt`, `activo`.
 - **`Profesores`**: `profesorId`, `nombre`, `telefono`, `especialidad`,
-  `formaPago` (`FIJO`/`POR_CLASE`/`PORCENTAJE`), `valor`, `activo`.
+  `formaPago` (`FIJO`/`POR_CLASE`/`PORCENTAJE`), `valor`, `activo`,
+  **`usuarioId`** *(nueva, piloto — ver §11)*: FK a `Usuarios`, vincula al
+  profesor con su identidad de login para poder filtrar "solo mis clases".
 - **`Config`**: pares `clave` / `valor` / `descripcion`. Aquí viven las reglas de
   negocio editables: `PUNTOS_POR_ASISTENCIA`, `PUNTOS_RACHA_4`,
-  `DIAS_RIESGO_FUGA`, `VENTANA_CHECKIN_ANTES_MIN`, `SECRETO_QR`, `API_KEY`.
+  `DIAS_RIESGO_FUGA`, `VENTANA_CHECKIN_ANTES_MIN`, `SECRETO_QR`, `API_KEY`,
+  **`ATTENDANCE_CONSUMPTION_MODE`** *(nueva, piloto — ver §11)*.
 - **`Log`**: `timestamp`, `nivel`, `usuario`, `accion`, `detalle`, `ip`.
-  Todo lo que escribe el backend deja rastro aquí.
+  Todo lo que escribe el backend deja rastro aquí. El detalle de las
+  transiciones de asistencia del piloto (estado anterior → nuevo, método,
+  motivo) se empaqueta en `detalle` — no requiere columnas nuevas.
+
+---
+
+## 11. Piloto de asistencia por clase (controlado)
+
+**Objetivo de negocio:** un profesor cierra la asistencia de una clase real en
+menos de 60 segundos, sin pasar lista, y recepción/dirección ven de inmediato
+el mismo resultado autoritativo. Ver `PROJECT_CONTEXT.md` para el objetivo
+completo del piloto.
+
+**Filosofía:** todo lo de esta sección es **aditivo**. Ninguna hoja ni columna
+existente se renombra. `Asistencias`, `Paquetes` y `Puntos` (el libro de
+consumo y fidelidad) no se tocan — el piloto opera en una capa separada y solo
+llama a la lógica existente de consumo cuando se habilite explícitamente
+(ver "Modo de consumo" abajo). Esto significa que **`Asistencias` deja de ser
+la única fuente de verdad sobre quién asistió**: `AsistenciaClase` (nueva, más
+abajo) es la fuente operativa del piloto; `Asistencias` sigue siendo,
+exclusivamente, el libro de consumo de paquete/puntos.
+
+### 11.1 `Salones` (nueva)
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `salonId` | string | `SL-01` |
+| `nombre` | string | `Salón 2` |
+| `piso` | number | |
+| `capacidad` | number | |
+| `activo` | bool | |
+
+### 11.2 `Clases` — columna nueva
+
+- **`salonId`** *(nueva)*: FK a `Salones`. Opcional en `Horarios` /
+  `Clases` existentes hasta que se asigne; no rompe clases ya generadas.
+
+### 11.3 `Confirmaciones` (nueva)
+
+Capa de **intención**, separada del resultado. Que un alumno confirme no
+significa que asistió.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `confirmacionId` | string | `CF-000001` |
+| `alumnoId` | string | FK |
+| `claseId` | string | FK |
+| `estado` | enum | `CONFIRMADA` \| `CANCELADA` |
+| `confirmadoEn` | datetime | |
+| `canceladoEn` | datetime | vacío si sigue confirmada |
+| `canal` | enum | `APP` \| `RECEPCION` \| `PROFESOR` \| `WHATSAPP` |
+
+### 11.4 `AsistenciaClase` (nueva)
+
+La hoja operativa del piloto: una fila por (alumno, clase), con el estado del
+**roster**, no del consumo. Nace en `EXPECTED` y transiciona hasta un estado
+final.
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `asistenciaClaseId` | string | `AC-000001` |
+| `alumnoId` | string | FK |
+| `claseId` | string | FK |
+| `estado` | enum | ver estados abajo |
+| `marcadoEn` | datetime | momento de la última transición |
+| `validadoPor` | string | `usuarioId` de quien hizo el cambio |
+| `metodo` | enum | `PROFESOR_MASIVO` (marcar todos presentes) \| `PROFESOR_MANUAL` (excepción individual) \| `RECEPCION_CORRECCION` \| `SISTEMA_CIERRE` (ausente automático al cerrar) |
+| `observacion` | string | obligatoria si `metodo = RECEPCION_CORRECCION` |
+| `creadoEn` | datetime | |
+| `actualizadoEn` | datetime | |
+
+**Nada se borra.** Una corrección es una nueva transición auditada en `Log`,
+igual que en `Asistencias` — nunca se reescribe silenciosamente el historial.
+
+**Idempotencia:** "marcar todos presentes" y el cierre de clase son
+operaciones seguras de repetir — crean la fila `AsistenciaClase` si no existe
+para un alumno del roster esperado, y actualizan la existente si ya la hay,
+sin duplicar filas por alumno+clase. La unicidad de negocio es
+`(alumnoId, claseId)`.
+
+#### Estados
+
+| Estado | Significado |
+|---|---|
+| `EXPECTED` | el alumno pertenece al roster esperado de la clase |
+| `CONFIRMED` | el alumno confirmó explícitamente su intención de asistir |
+| `PRESENT` | la asistencia fue validada |
+| `ABSENT` | estaba esperado/confirmado y no asistió |
+| `LATE` | la asistencia se validó después del umbral operativo de tardanza |
+| `EXCUSED` | ausencia justificada explícitamente |
+| `CANCELLED` | la intención de asistir se canceló antes de la clase |
+
+```
+EXPECTED → CONFIRMED → PRESENT
+                     → ABSENT
+                     → LATE
+                     → EXCUSED
+   \_________________→ CANCELLED   (antes de la clase)
+```
+
+**`EXPECTED` no se deriva exclusivamente de `Confirmaciones`.** Para este
+primer piloto controlado, recepción siembra el roster esperado manualmente
+(agrega filas `AsistenciaClase` en `EXPECTED` para los alumnos piloto de cada
+clase, ver checklist en `PROJECT_CONTEXT.md`). `Confirmaciones` es una capa
+independiente: cuando un alumno confirma, la fila correspondiente pasa de
+`EXPECTED` a `CONFIRMED`, pero el roster esperado en sí no depende de que
+exista una confirmación. Esto habilita medir **esperados > confirmados >
+presentes** como tres métricas operativas separadas, no una derivada de otra.
+
+### 11.5 Modo de consumo de paquete durante el piloto
+
+Nueva clave en `Config`: **`ATTENDANCE_CONSUMPTION_MODE`**, valores
+`OBSERVE` | `ENFORCE`.
+
+- **`OBSERVE`** (valor inicial del piloto): `AsistenciaClase` es autoritativa
+  a nivel operativo, pero cerrar una clase **no** descuenta paquete ni otorga
+  puntos. `Asistencias`/`Paquetes`/`Puntos` quedan intactos durante la semana
+  uno del piloto.
+- **`ENFORCE`**: al cerrar la clase, cada alumno `PRESENT`/`LATE` reutiliza la
+  lógica existente de consumo (la misma que ya usa el check-in por QR/manual)
+  para escribir en `Asistencias` y otorgar puntos, sin duplicar lógica.
+
+**No se activa `ENFORCE` hasta validar la exactitud del piloto en `OBSERVE`.**
+El cambio de modo es una edición de una celda en `Config`, sin despliegue.
+
+### 11.6 Nota de seguridad — exposición del Apps Script Web App
+
+El backend se despliega con `access: ANYONE_ANONYMOUS` porque Apps Script
+maneja mal el preflight CORS con otros esquemas de acceso — esto es una
+**restricción de conectividad para que el proxy de Netlify Function pueda
+llamarlo**, no la arquitectura de seguridad deseada. La URL del Web App y el
+`BACKEND_API_KEY` viven únicamente en variables de entorno server-side de
+Netlify; el navegador nunca los recibe. La autorización real la dan la
+`API_KEY` de backend, la sesión (token HMAC) y los chequeos de rol en
+`Code.gs` — no la anonimidad o no del endpoint. Esto debe revisarse antes de
+un rollout de producción más amplio (ver tabla de decisiones en
+`PROJECT_CONTEXT.md`).
 
 ---
 
@@ -211,8 +350,12 @@ Con *Datos → Validación de datos*, para que las ediciones manuales no rompan 
 modelo:
 
 - Listas desplegables en todas las columnas `estado`, `rol`, `nivel`, `medio`,
-  `motivo`, `metodo`, `tipoConsumo`.
+  `motivo`, `metodo`, `tipoConsumo`, y (piloto) `AsistenciaClase.estado`,
+  `AsistenciaClase.metodo`, `Confirmaciones.estado`, `Confirmaciones.canal`.
 - `telefono`: expresión regular `^57[0-9]{10}$`.
 - Formato condicional: paquetes con `clasesSaldo <= 1` en ámbar, `VENCIDO` en
   rojo, alumnos `EN_RIESGO` en rojo en `_ResumenAlumno`.
 - Proteger las columnas `pinHash`, `pinSalt` y toda la hoja `Log` contra edición.
+- `AsistenciaClase`: unicidad de negocio `(alumnoId, claseId)` — no hay forma
+  nativa de forzarla en Sheets, así que la valida el backend antes de
+  insertar (crear vs. actualizar, ver §11.4).
