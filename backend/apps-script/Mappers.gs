@@ -185,6 +185,37 @@ function toPaymentDto_(row, studentName) {
   };
 }
 
+// -------------------------------------------------------------- rooms (pilot)
+
+/** `Salones` row → room DTO. See docs/02-modelo-datos-sheets.md §11.1. */
+function toRoomDto_(row) {
+  return {
+    roomId: row.salonId,
+    name: row.nombre,
+    floor: Number(row.piso || 0),
+    capacity: Number(row.capacidad || 0),
+    active: row.activo === true
+  };
+}
+
+// ---------------------------------------------------- class attendance (pilot)
+
+/**
+ * `AsistenciaClase` row → roster entry for the class-attendance pilot.
+ * `studentName` is injected. See docs/02-modelo-datos-sheets.md §11.4.
+ */
+function toClassAttendanceEntryDto_(row, studentName) {
+  return {
+    attendanceId: row.asistenciaClaseId,
+    studentId: row.alumnoId,
+    studentName: studentName,
+    status: row.estado,
+    markedAt: row.marcadoEn ? String(row.marcadoEn) : null,
+    method: row.metodo || null,
+    observation: row.observacion || ''
+  };
+}
+
 // -------------------------------------------------------------- notices
 
 /**

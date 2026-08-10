@@ -292,6 +292,43 @@ nombres en inglés.
 
 ---
 
+### Clases (piloto)
+
+Dominio nuevo para el piloto de asistencia controlado. Ver
+`docs/02-modelo-datos-sheets.md` §11 para el modelo de datos completo
+(`Salones`, `Confirmaciones`, `AsistenciaClase`, estados de asistencia).
+
+#### `classes.roster` *(roles: profesor —solo sus propias clases—, recepción, admin)*
+`{ "classId": "CL-…" }` →
+```jsonc
+{
+  "class": { "classId", "name", "date", "startTime", "endTime", "level",
+             "teacher", "capacity", "attendeeCount" },
+  "room": { "roomId", "name", "floor", "capacity", "active" },   // null si la clase no tiene salón asignado
+  "roster": [ { "attendanceId", "studentId", "studentName", "status",
+                "markedAt", "method", "observation" } ],
+  "expectedCount": 18,
+  "confirmedCount": 15,
+  "presentCount": 0
+}
+```
+`roster[].status` es uno de `EXPECTED | CONFIRMED | PRESENT | ABSENT | LATE |
+EXCUSED | CANCELLED`. `expectedCount` cuenta filas de `AsistenciaClase` no
+`CANCELLED`; `confirmedCount` viene de `Confirmaciones` (independiente del
+roster); `presentCount` cuenta `PRESENT`/`LATE` — las tres son métricas de
+embudo separadas, ninguna se deriva de otra.
+
+Un profesor (`role = PROFESOR`) solo puede consultar clases donde
+`Profesores.usuarioId` (vía su sesión) coincida con `Clases.profesorId`;
+cualquier otra clase responde `FORBIDDEN`.
+
+**Solo lectura por ahora**: esta ruta no crea ni modifica filas en
+`AsistenciaClase`/`Confirmaciones`. Escribir el roster (marcar todos
+presentes, excepciones individuales, cerrar asistencia) llega en un commit
+posterior.
+
+---
+
 ## Notas para el cliente en Lovable
 
 - **Un único módulo `src/lib/api.ts`** con la función `call(action, data)`. Nada

@@ -40,7 +40,7 @@ const definedFns = new Set(
   [...allSource.matchAll(/^function\s+([A-Za-z0-9_]+)/gm)].map((m) => m[1])
 );
 
-// --- the 26 routes, frozen -------------------------------------------------
+// --- the 27 routes, frozen -------------------------------------------------
 const EXPECTED_ACTIONS = [
   'auth.login',
   'auth.verify',
@@ -67,7 +67,8 @@ const EXPECTED_ACTIONS = [
   'admin.kpis',
   'admin.studentsAtRisk',
   'admin.exportAccounting',
-  'schedule.upcoming'
+  'schedule.upcoming',
+  'classes.roster'
 ];
 
 /**
@@ -103,7 +104,7 @@ const LEGACY_ACTIONS = [
 
 console.log('routes: registry');
 
-check('exactly 26 routes declared', actions.length === 26, `got ${actions.length}`);
+check('exactly 27 routes declared', actions.length === 27, `got ${actions.length}`);
 check('all route names unique', new Set(actions).size === actions.length,
   'duplicates: ' + actions.filter((a, i) => actions.indexOf(a) !== i).join(', '));
 

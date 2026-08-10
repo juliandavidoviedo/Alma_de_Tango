@@ -115,6 +115,17 @@ const movementRow = {
   referenciaId: 'AS-001204', descripcion: 'Asistencia a Tango salón'
 };
 
+const roomRow = {
+  _row: 2, salonId: 'SL-01', nombre: 'Salón 2', piso: 1, capacidad: 25, activo: true
+};
+
+const classAttendanceRow = {
+  _row: 6, asistenciaClaseId: 'AC-000001', alumnoId: 'AL-0042',
+  claseId: 'CL-20260803-1900-TG1', estado: 'PRESENT',
+  marcadoEn: '2026-08-03T19:02:00-05:00', validadoPor: 'PR-01',
+  metodo: 'PROFESOR_MASIVO', observacion: ''
+};
+
 const TIER_ORDER = ['BRONCE', 'PLATA', 'ORO', 'DIAMANTE'];
 const tier = {
   tier: 'PLATA', label: 'Plata', discount: 0.05, earnedLast12Months: 460,
@@ -167,7 +178,13 @@ const dtos = [
      'paymentMethod', 'reference', 'status']],
 
   ['toNoticeDto_', sandbox.toNoticeDto_('NO_CLASSES', 'HIGH', 'Sin clases'),
-    ['type', 'severity', 'message']]
+    ['type', 'severity', 'message']],
+
+  ['toRoomDto_', sandbox.toRoomDto_(roomRow),
+    ['roomId', 'name', 'floor', 'capacity', 'active']],
+
+  ['toClassAttendanceEntryDto_', sandbox.toClassAttendanceEntryDto_(classAttendanceRow, 'Marcela Ríos'),
+    ['attendanceId', 'studentId', 'studentName', 'status', 'markedAt', 'method', 'observation']]
 ];
 
 for (const [name, dto, expected] of dtos) {

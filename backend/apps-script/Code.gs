@@ -46,6 +46,9 @@ var ROUTES = {
   'admin.studentsAtRisk':    { fn: adminStudentsAtRisk,    roles: ['ADMIN', 'RECEPCION'] },
   'admin.exportAccounting':   { fn: adminExportAccounting,  roles: ['ADMIN'] },
 
+  // classes (controlled attendance pilot — read-only for now)
+  'classes.roster':          { fn: classesRoster,          roles: ['PROFESOR', 'RECEPCION', 'ADMIN'] },
+
   // shared
   'schedule.upcoming':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
 };
