@@ -3,7 +3,7 @@
 Living state of the Alma Platform project. Read this first at the start of a
 session; the detailed reasoning lives in [`docs/`](docs/).
 
-**Last updated:** 2026-08-10
+**Last updated:** 2026-08-13
 
 ---
 
@@ -51,6 +51,16 @@ Every decision must survive a second academy.
 | 20 | **`ATTENDANCE_CONSUMPTION_MODE = OBSERVE \| ENFORCE` (Config key)** | Pilot ships in `OBSERVE`: attendance is operationally authoritative but no package/points are touched. `ENFORCE` reuses `recordAttendance_` on PRESENT/LATE at class close. Do not flip to `ENFORCE` until pilot-week attendance accuracy is validated. |
 | 21 | **`EXPECTED` is not derived from `Confirmaciones`** | For the first pilot, reception seeds the expected roster directly as `AsistenciaClase` rows in `EXPECTED`. Confirming only moves an existing row to `CONFIRMED`; it does not create the roster. This keeps expected/confirmed/present as three independent funnel metrics. |
 | 22 | **`ANYONE_ANONYMOUS` Web App access is a connectivity constraint, not the target security model** | Apps Script's CORS preflight handling forces this for the Netlify Function → Apps Script call. Real authorization is `BACKEND_API_KEY` (server-side Netlify env only, never sent to the browser) + session token + role checks in `Code.gs`. **Revisit before any production rollout broader than the controlled pilot** — candidate: `access: DOMAIN` or moving the backend behind a signed-request scheme. Track as a future ADR. |
+| 23 | **Reception is renamed Gestión in the UX** | Gestión can perform every Student operation on behalf of a selected student (confirm/cancel a class, report a payment), plus operational management (approve/reject payments, assign the sale consecutive, manual class restoration). Every on-behalf action records `actedBy`, `actedFor`, `timestamp`, and `reason` when applicable — never silently attributed to the student. |
+| 24 | **One application, role-separated routes: `/student`, `/gestion`, `/admin`, future `/teacher`** | **Hidden navigation is not authorization.** The demo's role switcher is a presenter convenience (documented as such in `RoleSwitcher.tsx`); before any real rollout, every route and API action needs a real server-side role check — not just a hidden nav link. |
+| 25 | **Four rooms, temporary demo labels** | Two large (`Salón Grande 1/2`, comfortable capacity >20, no invented exact maximum) and two small (`Salón Pequeño 1/2`, comfortable capacity 12). Alma has not assigned official room names yet — these are explicitly temporary. |
+| 26 | **QR check-in is removed from MVP scope** | Student selects and confirms a class (intent); Gestión can do it on the student's behalf. `CONFIRMED` (intent) and `ATTENDED` (physical validation, e.g. Gestión's manual check-in at the door) stay explicitly distinct states — confirming never implies attendance. Student self-service cancellation deadline: **T-30 minutes**. |
+| 27 | **Payment report → review → activation, not instant self-checkout** | Payment methods: cash, Davivienda QR/transfer, card. Student or Gestión reports a payment (+ optional proof note) → `PENDING_REVIEW`. Jonathan or Iván approve or reject; approving assigns the physical sale/receipt consecutive. **Approval timestamp starts the plan; validity is exactly 30 days from approval** — not the selected package type's own validity table. |
+| 28 | **Manual class restoration is exceptional, not a general credit tool** | Gestión-only, reason-gated to `MEDICAL` or `CALAMITY`, usable only within the current plan's validity window, and fully audited via the same `actedBy`/`actedFor`/`timestamp`/`reason` trail as on-behalf actions. |
+| 29 | **Online enrollment covers adult and minor flows** | A minor requires guardian/responsible-person information: name, phone, relationship. |
+| 30 | **EPS is collected for emergency purposes only, treated as sensitive personal data** | Never displayed outside an emergency-handling context; not a marketing or eligibility field. |
+| 31 | **Consent is four separate, independently-gated choices** | Personal-data processing, sensitive-health-data processing, internal image/video use, public/social-media image/video use. None implies another. **Legal copy for all four is explicitly pending legal validation** — the pilot prototype ships placeholder text only, not reviewed language. |
+| 32 | **Production architecture target: Netlify → Apps Script → Sheets (operational data) + Drive (documents)** | Reaffirms decisions #1–#2; Drive for documents (e.g. payment proofs, enrollment forms) is new. **Not implemented in the v0.2 pilot prototype** — see below, the prototype is frontend-only, shared in-memory mock state. |
 
 ---
 
@@ -123,7 +133,46 @@ grep -rln SpreadsheetApp --include=*.gs backend/apps-script | grep -v Lib.gs
 
 ---
 
-## Controlled attendance pilot (current priority, supersedes M4 for now)
+## Pilot Prototype v0.2 — Gestión, payments, rooms, consent (current)
+
+**Pivot, 2026-08-13:** further on-site discovery at Alma de Tango validated a
+broader, more accurate pilot scope than the teacher-attendance-first framing
+below (decisions #23–#32 above). **This section supersedes "Controlled
+attendance pilot" for near-term delivery** — that section's backend commit
+sequence from B3 onward is paused; B1–B2 (the `Salones`/`AsistenciaClase`/
+`Confirmaciones` Sheets schema and the read-only `classes.roster` route)
+remain valid groundwork but are not the near-term delivery vehicle. `/teacher`
+stays a documented future route, not built in this iteration.
+
+**Explicitly out of scope for this iteration:** backend, Sheets, Drive, Apps
+Script, Netlify Functions, real authentication, QR, WhatsApp, payment
+gateway, teacher module, CRM scoring, BI expansion. The v0.2 pilot prototype
+is **frontend-only**, `juliandavidoviedo-alma-platform-demo` on
+`feature/demo-v0.1`, shared in-memory mock state — no backend integration.
+
+**Two required end-to-end scenarios** (both implemented and demo-verified):
+
+1. Student reports a payment → Gestión sees it in the review queue → Jonathan
+   assigns the sale consecutive and approves → the plan becomes `ACTIVE` for
+   30 days from approval → the student sees the updated plan immediately.
+2. Student confirms or cancels an upcoming class → Gestión and Admin
+   immediately see the updated confirmation count and room occupancy; Gestión
+   can perform the identical action on the student's behalf, audited.
+
+**Alma loading feedback:** a reusable thin horizontal loader with an
+inline-SVG minimalist dancer moving along it, black/white with a subtle gold
+accent, `prefers-reduced-motion`-aware, CSS/inline SVG only, no dependency —
+`src/components/ui/AlmaLoader.tsx` in the frontend repo.
+
+**Minimal additions, deliberately not overbuilt:** online enrollment
+(adult/minor + guardian, EPS, four-way consent, legal copy marked pending)
+and a Gestión-only manual class restoration affordance (MEDICAL/CALAMITY,
+audited). Neither has an admin-side review/reporting screen yet — out of
+scope until the pilot needs one.
+
+---
+
+## Controlled attendance pilot (paused — see "Pilot Prototype v0.2" above)
 
 **Pivot, 2026-08-10:** the concept is validated with Iván (director). The next
 objective is a controlled production pilot with real academy data, scoped to
