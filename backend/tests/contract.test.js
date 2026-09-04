@@ -192,6 +192,56 @@ for (const [name, dto, expected] of dtos) {
   hasNoSpanishKeys(name + ' (no Spanish keys)', dto);
 }
 
+console.log('contract: registration (beta) DTO field names');
+
+const personaRow = {
+  _row: 2, personId: 'PER_test', documentType: 'CC', documentNumber: '123456',
+  firstName: 'Ana', lastName: 'Pérez', birthDate: '2000-01-01', phone: '3001234567',
+  email: 'ana@example.com', status: 'ACTIVE', source: 'BETA_REGISTRATION',
+  formVersion: 'v0-piloto-2026-09', createdAt: '2026-09-01T10:00:00-05:00',
+  updatedAt: '2026-09-01T10:00:00-05:00'
+};
+const registrationStudentRow = {
+  _row: 2, studentId: 'STU_test', personId: 'PER_test', program: 'ALMA_OPEN',
+  studentStatus: 'PENDING_REVIEW', joinedAt: '2026-09-01',
+  createdAt: '2026-09-01T10:00:00-05:00', updatedAt: '2026-09-01T10:00:00-05:00'
+};
+
+const recent = sandbox.toRecentRegistrationDto_(personaRow, registrationStudentRow, false);
+hasExactKeys('toRecentRegistrationDto_', recent,
+  ['personId', 'studentId', 'fullName', 'phone', 'currentProgram', 'isMinor', 'registeredAt', 'studentStatus']);
+hasNoSpanishKeys('toRecentRegistrationDto_ (no Spanish keys)', recent);
+check('toRecentRegistrationDto_ joins first/last name', recent.fullName === 'Ana Pérez', recent.fullName);
+
+const contactRow = {
+  _row: 2, emergencyContactId: 'EMG_test', personId: 'PER_test', fullName: 'Carlos Pérez',
+  relationship: 'PADRE', phone: '3007654321', createdAt: '2026-09-01T10:00:00-05:00',
+  updatedAt: '2026-09-01T10:00:00-05:00'
+};
+const registrationConsentRows = [
+  { consentId: 'CON_1', personId: 'PER_test', consentType: 'PERSONAL_DATA', accepted: true,
+    acceptedAt: '2026-09-01T10:00:00-05:00', policyVersion: 'v0-piloto-2026-09',
+    captureChannel: 'WEB_REGISTRATION', guardianPersonId: '', createdAt: '2026-09-01T10:00:00-05:00' }
+];
+
+const detail = sandbox.toRegistrationDetailDto_(
+  personaRow, registrationStudentRow, contactRow, registrationConsentRows, null, false);
+check('toRegistrationDetailDto_ has person/studentProfile/consents',
+  !!detail.person && !!detail.studentProfile && Array.isArray(detail.consents));
+hasExactKeys('toRegistrationDetailDto_.person', detail.person, [
+  'personId', 'firstName', 'lastName', 'documentType', 'documentNumber', 'birthDate', 'isMinor',
+  'phone', 'email', 'emergencyContactName', 'emergencyContactRelationship', 'emergencyContactPhone',
+  'eps', 'guardianFullName', 'guardianDocumentType', 'guardianDocumentNumber', 'guardianPhone',
+  'guardianEmail', 'guardianRelationship', 'status', 'source', 'createdAt', 'updatedAt'
+]);
+hasExactKeys('toRegistrationDetailDto_.studentProfile', detail.studentProfile,
+  ['studentId', 'personId', 'currentProgram', 'interests', 'studentStatus', 'joinedAt']);
+hasExactKeys('toRegistrationDetailDto_.consents[0]', detail.consents[0], [
+  'consentId', 'personId', 'consentType', 'accepted', 'acceptedAt', 'policyVersion',
+  'captureChannel', 'guardianAcceptedBy'
+]);
+check('toRegistrationDetailDto_ guardian fields null for adult', detail.person.guardianFullName === null);
+
 console.log('contract: mapping behavior');
 
 const pkg = sandbox.toPackageDto_(packageRow, 'Paquete 8 clases', '2026-07-30');

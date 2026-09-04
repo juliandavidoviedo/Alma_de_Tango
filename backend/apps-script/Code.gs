@@ -50,7 +50,15 @@ var ROUTES = {
   'classes.roster':          { fn: classesRoster,          roles: ['PROFESOR', 'RECEPCION', 'ADMIN'] },
 
   // shared
-  'schedule.upcoming':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] }
+  'schedule.upcoming':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
+
+  // public beta registration (/registro-estudiante) — see Registration.gs.
+  // isPublic: true because there is no staff session token yet; the shared
+  // BACKEND_API_KEY (checked above, before routing) is the only gate.
+  'registration.submit':  { fn: registrationSubmit,  isPublic: true },
+  'registration.lookup':  { fn: registrationLookup,  isPublic: true },
+  'registration.recent':  { fn: registrationRecent,  isPublic: true },
+  'registration.detail':  { fn: registrationDetail,  isPublic: true }
 };
 
 function doPost(e) {
@@ -59,7 +67,7 @@ function doPost(e) {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     action = body.action || '';
 
-    if (!safeEquals_(body.apiKey || '', config_('API_KEY'))) {
+    if (!safeEquals_(body.apiKey || '', scriptProp_('BACKEND_API_KEY') || '')) {
       throw new AppError('INVALID_API_KEY', 'Clave de API inválida');
     }
 

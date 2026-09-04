@@ -329,6 +329,29 @@ posterior.
 
 ---
 
+### Registro público (piloto beta)
+
+Rutas públicas — `isPublic: true`, sin token de sesión; la única puerta es
+el `apiKey` compartido (ver [`Registration.gs`](../backend/apps-script/Registration.gs)).
+Alcance de esta beta privada: sin datos de EPS/salud, sin datos
+biométricos. `documentNumber` es la clave de deduplicación; una coincidencia
+actualiza el Persona/Estudiante/ContactoEmergencia existente en vez de
+crear uno nuevo. Cada envío agrega filas nuevas en `Consentimientos`
+(nunca sobrescribe consentimientos previos) y en `Log`.
+
+| Acción | Petición | Respuesta |
+|---|---|---|
+| `registration.submit` | `{ firstName, lastName, documentType, documentNumber, birthDate, phone, email?, currentProgram, emergencyContactName, emergencyContactRelationship, emergencyContactPhone, guardianFullName?, guardianDocumentType?, guardianDocumentNumber?, guardianPhone?, guardianEmail?, guardianRelationship?, consents }` | `{ ok, duplicate, personId, studentId, message }` |
+| `registration.lookup` | `{ documentNumber }` | `{ found, personId, studentId }` — nunca datos personales |
+| `registration.recent` | — | `[ …toRecentRegistrationDto_, hasta 20, más reciente primero… ]` |
+| `registration.detail` | `{ studentId }` | `{ person, studentProfile, consents }` — usado por "Ver perfil" en Gestión |
+
+`guardianRelationship` no se persiste todavía — ni `Personas` ni
+`Consentimientos` tienen una columna para ello; `registration.detail`
+siempre devuelve `guardianRelationship: null`. Ver `PROJECT_CONTEXT.md`.
+
+---
+
 ## Notas para el cliente en Lovable
 
 - **Un único módulo `src/lib/api.ts`** con la función `call(action, data)`. Nada

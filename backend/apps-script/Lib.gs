@@ -12,8 +12,23 @@ var TZ = 'America/Bogota';
 
 // ---------------------------------------------------------------- sheets
 
+var spreadsheetCache_ = null;
+
+/**
+ * Opens the pilot spreadsheet by ID, read from Script Properties — never
+ * hardcoded, never sent by the client (decision #13's spirit: the caller
+ * never supplies which spreadsheet to use). This is a single-tenant,
+ * pre-multi-tenancy shortcut: decision #12 eventually replaces this with a
+ * Registry lookup keyed by `tenantId`; until then there is exactly one
+ * spreadsheet and its ID lives in `SPREADSHEET_ID`.
+ */
 function spreadsheet_() {
-  return SpreadsheetApp.getActiveSpreadsheet();
+  if (!spreadsheetCache_) {
+    var id = scriptProp_('SPREADSHEET_ID');
+    if (!id) throw new AppError('INTERNAL_ERROR', 'Falta la propiedad de script SPREADSHEET_ID');
+    spreadsheetCache_ = SpreadsheetApp.openById(id);
+  }
+  return spreadsheetCache_;
 }
 
 function sheet_(name) {
@@ -114,6 +129,16 @@ function configNumber_(key, fallback) {
   return Number(config_(key, fallback));
 }
 
+/**
+ * Script Properties — for secrets and bootstrap values that must be
+ * readable BEFORE the spreadsheet can be opened (chicken-and-egg with
+ * `SPREADSHEET_ID`), or that must never live in a sheet at all (decision
+ * #14). Distinct from `config_()`, which reads the `Config` sheet.
+ */
+function scriptProp_(key) {
+  return PropertiesService.getScriptProperties().getProperty(key);
+}
+
 // ---------------------------------------------------------------- ids
 
 /**
@@ -130,6 +155,18 @@ function nextId_(sheetName, column, prefix, width) {
   var n = String(max + 1);
   while (n.length < (width || 4)) n = '0' + n;
   return prefix + n;
+}
+
+/**
+ * A stable, non-sequential ID (`PREFIX_<uuid>`) that never depends on a
+ * sheet row number or a scan-the-column maximum — safe to generate outside
+ * `withLock_` and safe across a later migration to another store. Used by
+ * the registration domain (Personas/Estudiantes/ContactosEmergencia/
+ * Consentimientos/Log); the rest of the backend keeps `nextId_`'s
+ * sequential IDs, which is an intentional, unrelated convention.
+ */
+function newId_(prefix) {
+  return prefix + '_' + Utilities.getUuid();
 }
 
 // ---------------------------------------------------------------- dates

@@ -34,15 +34,16 @@ Every decision must survive a second academy.
 | 8 | **Deferred revenue tracked separately from cash** | Prepaid classes are a liability until delivered. See [`docs/06`](docs/06-comercial-y-contable.md). |
 | 9 | **Code and API contract in English; data and user-facing text in Spanish** | See the language table in [`backend/apps-script/README.md`](backend/apps-script/README.md). |
 | 10 | **`Mappers.gs` is the only Spanish↔English boundary** | Sheet rows never reach the client raw. A row on the wire without a mapper is a contract leak. |
-| 11 | **Action names are `domain.verb` lowerCamelCase** | 26 routes, frozen and test-enforced. |
+| 11 | **Action names are `domain.verb` lowerCamelCase** | 31 routes, frozen and test-enforced. |
+| 19 | **The pilot registration spreadsheet (`Personas`/`Estudiantes`/`ContactosEmergencia`/`Consentimientos`/`Log`) is separate from, and opened differently than, the CRM spreadsheet described in `docs/02`** | `spreadsheet_()` now resolves via `SpreadsheetApp.openById(scriptProp_('SPREADSHEET_ID'))`, not `getActiveSpreadsheet()` — a single-tenant, pre-Registry (#12) shortcut. Column headers are English, not Spanish (#9/#10's rule is scoped to the original CRM sheets; this pilot sheet was bootstrapped to match the frontend's TypeScript types directly, so `Mappers.gs` still translates, but row→DTO is closer to the identity mapping). IDs are non-sequential (`PER_<uuid>`, `STU_<uuid>`, …) via `newId_()`, not `nextId_()`, for safe later migration. |
 
 ### Approved, not yet implemented
 
 | # | Decision | Notes |
 |---|---|---|
-| 12 | **Multi-tenancy: one spreadsheet per tenant + a central Registry** | Physical isolation; a cross-tenant leak cannot happen by forgetting a filter. Backend becomes standalone and resolves the tenant's spreadsheet via `openById`. Scope changes `spreadsheets.currentonly` → `spreadsheets`. |
+| 12 | **Multi-tenancy: one spreadsheet per tenant + a central Registry** | Physical isolation; a cross-tenant leak cannot happen by forgetting a filter. Backend becomes standalone and resolves the tenant's spreadsheet via `openById`. Scope changes `spreadsheets.currentonly` → `spreadsheets`. **The scope change landed** (needed for #19's `openById`); the Registry itself has not. |
 | 13 | **The client never sends `spreadsheetId`** | Before auth, `auth.login` may take `tenantSlug`. After auth, `tenantId` from the verified token is the source of truth. A conflicting `tenantSlug` returns `403 TENANT_MISMATCH`. A `tenantId` in the request body is never trusted. |
-| 14 | **Secrets live in `PropertiesService`, never in a sheet** | `PLATFORM_TOKEN_SECRET`, `TENANT_<ID>_QR_SECRET`, `TENANT_<ID>_API_KEY`. `PlatformConfig` and tenant `Config` hold non-sensitive values only. Secrets never appear in API responses or logs. |
+| 14 | **Secrets live in `PropertiesService`, never in a sheet** | `PLATFORM_TOKEN_SECRET`, `TENANT_<ID>_QR_SECRET`, `TENANT_<ID>_API_KEY`. `PlatformConfig` and tenant `Config` hold non-sensitive values only. Secrets never appear in API responses or logs. **Partially landed**: `doPost`'s API key check now reads `BACKEND_API_KEY` from `PropertiesService` (was `Config.API_KEY`, a sheet), but flat/single-tenant — not yet the `TENANT_<ID>_API_KEY` naming this decision specifies. Revisit at #12. |
 | 15 | **IDs are unique per tenant, not globally** | `AL-0042` means nothing without a tenant. No query may join across two spreadsheets assuming uniqueness. |
 | 16 | **Triggers isolate tenant failures** | One failing tenant must not stop the others. |
 | 17 | **Registry lookups use `CacheService`, status always revalidated** | Suspended or inactive tenants are rejected before route execution. |
@@ -61,6 +62,17 @@ Every decision must survive a second academy.
 | 30 | **EPS is collected for emergency purposes only, treated as sensitive personal data** | Never displayed outside an emergency-handling context; not a marketing or eligibility field. |
 | 31 | **Consent is four separate, independently-gated choices** | Personal-data processing, sensitive-health-data processing, internal image/video use, public/social-media image/video use. None implies another. **Legal copy for all four is explicitly pending legal validation** — the pilot prototype ships placeholder text only, not reviewed language. |
 | 32 | **Production architecture target: Netlify → Apps Script → Sheets (operational data) + Drive (documents)** | Reaffirms decisions #1–#2; Drive for documents (e.g. payment proofs, enrollment forms) is new. **Not implemented in the v0.2 pilot prototype** — see below, the prototype is frontend-only, shared in-memory mock state. |
+
+### Known gap — `guardianRelationship` has no column
+
+The registration form collects the guardian's relationship to a minor
+(MADRE/PADRE/ACUDIENTE) — required for a legally meaningful consent record
+— but neither `Personas` nor `Consentimientos` has a column for it, and the
+pilot spreadsheet schema was not to be modified without stopping to ask
+first. `registration.detail` always returns `guardianRelationship: null`
+today. Recommended fix: add a `relationship` column to `Consentimientos`
+(it already carries `guardianPersonId`, so this sits naturally next to it)
+— a schema change, needs explicit sign-off before implementing.
 
 ---
 
@@ -114,9 +126,9 @@ package.json           v0.2.0, private, zero dependencies
 ### Tests
 
 ```
-npm test        →  58/58 checks passed
-  test:contract →  35/35   DTO field names + mapping behavior
-  test:routes   →  23/23   route registry, handlers, naming, legacy absence, docs sync
+npm test        →  110/110 checks passed
+  test:contract →  47/47   DTO field names + mapping behavior (incl. registration DTOs)
+  test:routes   →  63/63   route registry, handlers, naming, legacy absence, docs sync
 ```
 
 No framework, no dependencies, no `npm install` required.

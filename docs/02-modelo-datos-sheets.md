@@ -323,6 +323,44 @@ un rollout de producción más amplio (ver tabla de decisiones en
 
 ---
 
+## 11. Piloto de registro beta (`/registro-estudiante`) — spreadsheet separado
+
+**Este spreadsheet no es el mismo** descrito en las secciones 1–10 (ese aún
+no se ha creado). El piloto de registro público vive en su propio Google
+Sheet — el ID está en Script Properties como `SPREADSHEET_ID`, nunca en
+código — con sus propias 5 hojas, cabeceras en **inglés** (no en español,
+a diferencia de todo lo anterior en este documento) porque están pensadas
+para calzar 1:1 con los tipos TypeScript del frontend:
+
+- **`Personas`**: `personId`, `documentType`, `documentNumber`, `firstName`,
+  `lastName`, `birthDate`, `phone`, `email`, `status`, `source`,
+  `formVersion`, `createdAt`, `updatedAt`. Una persona menor de edad NO
+  guarda los datos de su acudiente aquí — el acudiente es su propia fila de
+  `Personas`, referenciada desde `Consentimientos.guardianPersonId`.
+- **`Estudiantes`**: `studentId`, `personId`, `program`, `studentStatus`,
+  `joinedAt`, `createdAt`, `updatedAt`. Un `StudentProfile` activo por
+  persona en este piloto.
+- **`ContactosEmergencia`**: `emergencyContactId`, `personId`, `fullName`,
+  `relationship`, `phone`, `createdAt`, `updatedAt`.
+- **`Consentimientos`**: `consentId`, `personId`, `consentType`, `accepted`,
+  `acceptedAt`, `policyVersion`, `captureChannel`, `guardianPersonId`,
+  `createdAt`. Cinco filas por envío (una por tipo de consentimiento),
+  siempre agregadas — nunca se sobrescribe un consentimiento anterior.
+- **`Log`**: `logId`, `entityType`, `entityId`, `action`, `actedBy`,
+  `source`, `timestamp`, `metadata` — esquema distinto al `Log` de la
+  sección 10; `Registration.gs` nunca escribe en ese `log_()` viejo.
+
+**Vacío deliberado (beta privada):** sin EPS/datos de salud, sin datos
+biométricos — ninguna hoja tiene columna para ello. **Gap conocido:**
+`guardianRelationship` (madre/padre/acudiente) lo pide el formulario pero
+ninguna hoja tiene dónde guardarlo todavía — ver `PROJECT_CONTEXT.md`.
+
+IDs: `PER_<uuid>`, `STU_<uuid>`, `EMG_<uuid>`, `CON_<uuid>`, `LOG_<uuid>` —
+no dependen del número de fila, a diferencia de los IDs secuenciales
+(`AL-0042`) del resto de este documento.
+
+---
+
 ## Hojas auxiliares de resumen
 
 Dos hojas que alimentan Looker Studio sin obligarlo a recorrer las tablas

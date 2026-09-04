@@ -225,3 +225,85 @@ function toClassAttendanceEntryDto_(row, studentName) {
 function toNoticeDto_(type, severity, message) {
   return { type: type, severity: severity, message: message };
 }
+
+// -------------------------------------------------------------- registration (beta)
+
+/**
+ * `Personas`+`Estudiantes` rows → one line of Gestión's "Registros
+ * recientes". `isMinor` is injected (derived from birthDate elsewhere) so
+ * this mapper stays pure, matching `toPackageDto_`'s `today` convention.
+ */
+function toRecentRegistrationDto_(personaRow, studentRow, isMinor) {
+  return {
+    personId: personaRow.personId,
+    studentId: studentRow.studentId,
+    fullName: (String(personaRow.firstName || '') + ' ' + String(personaRow.lastName || '')).trim(),
+    phone: String(personaRow.phone || ''),
+    currentProgram: studentRow.program,
+    isMinor: isMinor,
+    registeredAt: String(personaRow.createdAt),
+    studentStatus: studentRow.studentStatus
+  };
+}
+
+/**
+ * `Personas`+`Estudiantes`+`ContactosEmergencia`+`Consentimientos` rows →
+ * the frontend's `RegistrationDetail` (`{ person, studentProfile,
+ * consents }`). `isMinor` and `guardianPersonaRow` (the guardian's own
+ * Personas row, or null) are injected — see `registrationDetail()` in
+ * Registration.gs.
+ *
+ * KNOWN GAP: `guardianRelationship` (MADRE/PADRE/ACUDIENTE) is collected by
+ * the registration form but has no column in either Personas or
+ * Consentimientos — always returned as `null` until that's added. See
+ * PROJECT_CONTEXT.md.
+ */
+function toRegistrationDetailDto_(personaRow, studentRow, contactRow, consentRows, guardianPersonaRow, isMinor) {
+  return {
+    person: {
+      personId: personaRow.personId,
+      firstName: personaRow.firstName,
+      lastName: personaRow.lastName,
+      documentType: personaRow.documentType,
+      documentNumber: personaRow.documentNumber,
+      birthDate: dateIso_(personaRow.birthDate),
+      isMinor: isMinor,
+      phone: String(personaRow.phone || ''),
+      email: personaRow.email || '',
+      emergencyContactName: contactRow ? contactRow.fullName : '',
+      emergencyContactRelationship: contactRow ? contactRow.relationship : '',
+      emergencyContactPhone: contactRow ? String(contactRow.phone || '') : '',
+      eps: '', // not collected for this private beta — no column
+      guardianFullName: guardianPersonaRow ? guardianPersonaRow.firstName : null,
+      guardianDocumentType: guardianPersonaRow ? guardianPersonaRow.documentType : null,
+      guardianDocumentNumber: guardianPersonaRow ? guardianPersonaRow.documentNumber : null,
+      guardianPhone: guardianPersonaRow ? String(guardianPersonaRow.phone || '') : null,
+      guardianEmail: guardianPersonaRow ? guardianPersonaRow.email : null,
+      guardianRelationship: null, // KNOWN GAP — see doc comment above
+      status: personaRow.status,
+      source: personaRow.source,
+      createdAt: String(personaRow.createdAt),
+      updatedAt: String(personaRow.updatedAt)
+    },
+    studentProfile: {
+      studentId: studentRow.studentId,
+      personId: studentRow.personId,
+      currentProgram: studentRow.program,
+      interests: '', // not collected for this private beta — no column
+      studentStatus: studentRow.studentStatus,
+      joinedAt: dateIso_(studentRow.joinedAt)
+    },
+    consents: consentRows.map(function (c) {
+      return {
+        consentId: c.consentId,
+        personId: c.personId,
+        consentType: c.consentType,
+        accepted: c.accepted === true || String(c.accepted).toUpperCase() === 'TRUE',
+        acceptedAt: c.acceptedAt ? String(c.acceptedAt) : null,
+        policyVersion: c.policyVersion,
+        captureChannel: c.captureChannel,
+        guardianAcceptedBy: c.guardianPersonId || null
+      };
+    })
+  };
+}

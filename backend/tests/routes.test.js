@@ -68,7 +68,11 @@ const EXPECTED_ACTIONS = [
   'admin.studentsAtRisk',
   'admin.exportAccounting',
   'schedule.upcoming',
-  'classes.roster'
+  'classes.roster',
+  'registration.submit',
+  'registration.lookup',
+  'registration.recent',
+  'registration.detail'
 ];
 
 /**
@@ -104,7 +108,7 @@ const LEGACY_ACTIONS = [
 
 console.log('routes: registry');
 
-check('exactly 27 routes declared', actions.length === 27, `got ${actions.length}`);
+check('exactly 31 routes declared', actions.length === 31, `got ${actions.length}`);
 check('all route names unique', new Set(actions).size === actions.length,
   'duplicates: ' + actions.filter((a, i) => actions.indexOf(a) !== i).join(', '));
 
