@@ -1,0 +1,5 @@
+node_modules/
+
+# clasp (Apps Script CLI) — OAuth tokens/credentials, never commit these.
+.clasprc.json
+.clasp-credentials.json
