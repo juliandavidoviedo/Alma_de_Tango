@@ -32,15 +32,23 @@ function check(name, condition, detail) {
 }
 
 // --- what the router actually declares -------------------------------------
-const entries = [...routerSource.matchAll(/^\s*'([^']+)':\s*\{\s*fn:\s*([A-Za-z0-9_]+)/gm)]
-  .map(([, action, handler]) => ({ action, handler }));
+const entries = [...routerSource.matchAll(/^\s*'([^']+)':\s*\{\s*fn:\s*([A-Za-z0-9_]+)(.*)$/gm)]
+  .map(([, action, handler, rest]) => {
+    const rolesMatch = rest.match(/roles:\s*\[([^\]]*)\]/);
+    return {
+      action,
+      handler,
+      isPublic: /isPublic:\s*true/.test(rest),
+      roles: rolesMatch ? [...rolesMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : []
+    };
+  });
 
 const actions = entries.map((e) => e.action);
 const definedFns = new Set(
   [...allSource.matchAll(/^function\s+([A-Za-z0-9_]+)/gm)].map((m) => m[1])
 );
 
-// --- the 27 routes, frozen -------------------------------------------------
+// --- the 48 routes, frozen (31 pre-MVP + 17 MVP, docs/09 §4) -------------------------------------------------
 const EXPECTED_ACTIONS = [
   'auth.login',
   'auth.verify',
@@ -75,6 +83,30 @@ const EXPECTED_ACTIONS = [
   'registration.detail'
 ];
 
+/** The 17 routes added for the MVP launch (docs/09 §4). */
+const MVP_ACTIONS = [
+  'plans.list',
+  'groups.list',
+  'enrollment.search',
+  'enrollment.complete',
+  'account.statement',
+  'account.overdue',
+  'account.markPaid',
+  'account.voidItem',
+  'account.payments',
+  'sessions.generate',
+  'sessions.create',
+  'sessions.list',
+  'sessions.roster',
+  'sessions.addDropIn',
+  'sessions.addMakeUp',
+  'sessions.markNotGiven',
+  'attendance.mark'
+];
+EXPECTED_ACTIONS.push(...MVP_ACTIONS);
+
+const MVP_ROLES = ['STAFF', 'TEACHER', 'STUDENT'];
+
 /**
  * Every action name replaced in this refactor. If any of these reappears
  * anywhere in the backend source, the rename regressed.
@@ -108,7 +140,7 @@ const LEGACY_ACTIONS = [
 
 console.log('routes: registry');
 
-check('exactly 31 routes declared', actions.length === 31, `got ${actions.length}`);
+check('exactly 48 routes declared', actions.length === 48, `got ${actions.length}`);
 check('all route names unique', new Set(actions).size === actions.length,
   'duplicates: ' + actions.filter((a, i) => actions.indexOf(a) !== i).join(', '));
 
@@ -129,6 +161,31 @@ const handlers = entries.map((e) => e.handler);
 check('no handler is bound to two routes',
   new Set(handlers).size === handlers.length,
   'shared: ' + handlers.filter((h, i) => handlers.indexOf(h) !== i).join(', '));
+
+console.log('routes: roles');
+
+const byAction = Object.fromEntries(entries.map((e) => [e.action, e]));
+for (const action of MVP_ACTIONS) {
+  const e = byAction[action];
+  if (!e) continue;
+  check(`\`${action}\` is not public`, !e.isPublic);
+  check(`\`${action}\` declares roles`, e.roles.length > 0);
+  const foreign = e.roles.filter((r) => !MVP_ROLES.includes(r));
+  check(`\`${action}\` uses only STAFF|TEACHER|STUDENT`, foreign.length === 0, foreign.join(', '));
+}
+for (const action of ['registration.recent', 'registration.detail']) {
+  const e = byAction[action] || { roles: [] };
+  check(`\`${action}\` requires STAFF`, !e.isPublic && e.roles.join(',') === 'STAFF', e.roles.join(','));
+}
+for (const action of ['auth.verify', 'auth.changePin']) {
+  const e = byAction[action] || { roles: [] };
+  check(`\`${action}\` open to every MVP role`,
+    MVP_ROLES.every((r) => e.roles.includes(r)), e.roles.join(','));
+}
+const publicRoutes = entries.filter((e) => e.isPublic).map((e) => e.action).sort();
+check('only auth.login and registration.submit/lookup are public',
+  JSON.stringify(publicRoutes) === JSON.stringify(['auth.login', 'registration.lookup', 'registration.submit']),
+  publicRoutes.join(', '));
 
 console.log('routes: naming');
 

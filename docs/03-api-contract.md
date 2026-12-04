@@ -39,7 +39,7 @@ alumno.
 ```jsonc
 {
   "action": "checkin.create",
-  "apiKey":  "<clave de Config.API_KEY>",
+  "apiKey":  "<BACKEND_API_KEY de Script Properties>",
   "token":   "<token de sesión, salvo en auth.login>",
   "data":    { /* payload de la acción */ }
 }
@@ -104,18 +104,28 @@ Se agregarán cuando el comportamiento del cliente los necesite.
 #### `auth.login`
 ```jsonc
 // in
-{ "phone": "573001234567", "pin": "4821" }
+{ "phone": "3000000000", "pin": "4821" }
 // out
-{ "token": "…", "expiresAt": "2026-08-30T…",
-  "profile": { "id": "AL-0042", "studentId": "AL-0042",
-               "firstName": "Marcela", "lastName": "Ríos", "role": "ALUMNO" } }
+{ "token": "…", "expiresAt": "2027-01-06T…",
+  "profile": { "id": "USR_…", "studentId": "STU_…",
+               "firstName": "Estudiante", "lastName": "Prueba", "role": "STUDENT" } }
 ```
 
-#### `auth.verify`
-Valida el token guardado al abrir la app. Devuelve `profile` y `expiresAt`.
+Lee la hoja `Users` (docs/02 §12). `role` es `STAFF | TEACHER | STUDENT`;
+`studentId` solo viene para `STUDENT`. El teléfono se compara solo por
+dígitos y sin el prefijo `57`. Si un mismo teléfono tiene varios usuarios
+activos, el PIN decide la cuenta (y a igual PIN gana el rol más alto). Un
+usuario con `active = FALSE` recibe `ACCOUNT_LOCKED`. El token se firma con la
+Script Property `PLATFORM_TOKEN_SECRET` y dura 30 días (`STUDENT`) o 12 horas
+(`STAFF`, `TEACHER`).
 
-#### `auth.changePin`
-`{ "currentPin": "4821", "newPin": "9013" }` → `{ "ok": true }`
+#### `auth.verify` *(roles: STAFF, TEACHER, STUDENT)*
+Valida el token guardado al abrir la app. Devuelve `LoginResult` sin `token`:
+`{ profile: { id, studentId, firstName, lastName, role }, expiresAt }`.
+
+#### `auth.changePin` *(roles: STAFF, TEACHER, STUDENT)*
+`{ "currentPin": "4821", "newPin": "9013" }` → `{ "ok": true }`. PIN de 4
+dígitos para `STUDENT`, de 6 para `STAFF`/`TEACHER`.
 
 ---
 
@@ -331,8 +341,11 @@ posterior.
 
 ### Registro público (piloto beta)
 
-Rutas públicas — `isPublic: true`, sin token de sesión; la única puerta es
-el `apiKey` compartido (ver [`Registration.gs`](../backend/apps-script/Registration.gs)).
+`registration.submit` y `registration.lookup` son públicas — `isPublic: true`,
+sin token de sesión; la única puerta es el `apiKey` compartido (ver
+[`Registration.gs`](../backend/apps-script/Registration.gs)).
+`registration.recent` y `registration.detail` son vistas de Gestión y piden
+token con rol `STAFF` (docs/09 §2).
 Alcance de esta beta privada: sin datos de EPS/salud, sin datos
 biométricos. `documentNumber` es la clave de deduplicación; una coincidencia
 actualiza el Persona/Estudiante/ContactoEmergencia existente en vez de
@@ -349,6 +362,116 @@ crear uno nuevo. Cada envío agrega filas nuevas en `Consentimientos`
 `guardianRelationship` no se persiste todavía — ni `Personas` ni
 `Consentimientos` tienen una columna para ello; `registration.detail`
 siempre devuelve `guardianRelationship: null`. Ver `PROJECT_CONTEXT.md`.
+
+---
+
+### MVP de lanzamiento (docs/09)
+
+Fuente de verdad de los DTOs: `docs/09-plan-mvp-lanzamiento.md` §6 (los
+nombres de tipo de abajo son los de ese documento). Mappers en
+[`Mappers.gs`](../backend/apps-script/Mappers.gs) (sección *MVP*), reglas
+puras en [`Rules.gs`](../backend/apps-script/Rules.gs). Todas piden token;
+roles solo `STAFF | TEACHER | STUDENT`.
+
+- **TEACHER\*** = solo sesiones cuyo `teacherUserId` es el usuario del token
+  (`sessions.list` filtra; `sessions.roster` y `attendance.mark` responden
+  `FORBIDDEN`).
+- **STUDENT\*** = se ignora `studentId` del input y se usa el del token.
+- Toda ruta que escribe corre bajo `withLock_` y deja una fila en `Log`
+  (`source = MVP_BACKEND`).
+- Fechas `yyyy-MM-dd` (Bogotá), horas `HH:mm`, pesos enteros (`…Cop`).
+- Rangos: `sessions.generate` ≤ 62 días, `sessions.list` ≤ 92,
+  `account.payments` ≤ 366.
+
+| Acción | Rol | Petición → Respuesta | Errores de dominio |
+|---|---|---|---|
+| `plans.list` | STAFF | — → `Plan[]` (activos primero) | — |
+| `groups.list` | STAFF, TEACHER | — → `Group[]` (por día y hora) | — |
+| `enrollment.search` | STAFF | `{ documentNumber }` → `EnrollmentCandidate` | — |
+| `enrollment.complete` | STAFF | `CompleteEnrollmentInput` → `CompleteEnrollmentResult` | `CONSENT_REQUIRED`, `ALREADY_ENROLLED`, `GROUP_FULL`, `AMOUNT_MISMATCH` |
+| `account.statement` | STAFF, STUDENT\* | `{ studentId }` → `AccountStatement` | — |
+| `account.overdue` | STAFF | — → `OverdueRow[]` (más días de mora primero, luego nombre) | — |
+| `account.markPaid` | STAFF | `MarkPaidInput` → `MarkPaidResult` | `ITEM_NOT_OPEN`, `AMOUNT_MISMATCH` |
+| `account.voidItem` | STAFF | `VoidItemInput` → `AccountItem` | `ITEM_NOT_OPEN` |
+| `account.payments` | STAFF | `{ fromDate, toDate }` → `CashReport` | — |
+| `sessions.generate` | STAFF | `{ fromDate, toDate }` → `{ created, skipped }` | — |
+| `sessions.create` | STAFF | `CreateSessionInput` → `SessionSummary` | — |
+| `sessions.list` | STAFF, TEACHER\* | `{ fromDate, toDate }` → `SessionSummary[]` | — |
+| `sessions.roster` | STAFF, TEACHER\* | `{ sessionId }` → `SessionRoster` | — |
+| `sessions.addDropIn` | STAFF | `AddDropInInput` → `{ roster, receipt }` | `SESSION_NOT_SCHEDULED`, `SESSION_FULL`, `ALREADY_IN_ROSTER`, `AMOUNT_MISMATCH` |
+| `sessions.addMakeUp` | STAFF | `AddMakeUpInput` → `{ roster }` | `SESSION_NOT_SCHEDULED`, `SESSION_FULL`, `ALREADY_IN_ROSTER`, `PLAN_NOT_VALID`, `MAKEUP_LIMIT_REACHED`, `LEVEL_MISMATCH` |
+| `sessions.markNotGiven` | STAFF | `MarkNotGivenInput` → `MarkNotGivenResult` | `SESSION_NOT_SCHEDULED`, `ATTENDANCE_ALREADY_MARKED`, `INVALID_REPLACEMENT` |
+| `attendance.mark` | TEACHER\*, STAFF | `MarkAttendanceInput` → `SessionRoster` | `SESSION_NOT_GIVEN`, `NOT_IN_ROSTER`, `SESSION_IN_FUTURE` |
+
+**Códigos de error del MVP**
+
+| Código | Significado | Qué hace el cliente |
+|---|---|---|
+| `CONSENT_REQUIRED` | `privacyNoticeAccepted` no es `true` | volver al paso del aviso |
+| `ALREADY_ENROLLED` | el estudiante ya está `ACTIVE` o tiene plan vigente | abrir su estado de cuenta |
+| `GROUP_FULL` | el grupo no tiene cupo | elegir otro grupo |
+| `AMOUNT_MISMATCH` | el monto no es el precio (o el precio ajustado / la suelta / el cobro) | corregir el monto |
+| `ITEM_NOT_OPEN` | el cobro ya está `PAID` o `VOID` | refrescar el estado de cuenta |
+| `SESSION_NOT_SCHEDULED` | la sesión ya se dictó o no se dictó | refrescar la lista |
+| `SESSION_FULL` | sin cupo en la sesión | elegir otra sesión |
+| `ALREADY_IN_ROSTER` | el estudiante ya está en la lista | mensaje neutro |
+| `PLAN_NOT_VALID` | sin plan vigente en la fecha de la reposición | ofrecer clase suelta |
+| `MAKEUP_LIMIT_REACHED` | alcanzó el máximo mensual (si hay límite) | explicar |
+| `LEVEL_MISMATCH` | reposición en otro nivel (si se exige mismo nivel) | elegir otra sesión |
+| `ATTENDANCE_ALREADY_MARKED` | la sesión ya tiene marcas | no se puede declarar no dictada |
+| `INVALID_REPLACEMENT` | el reemplazo no existe, es la misma o no está `SCHEDULED` | elegir otra |
+| `SESSION_NOT_GIVEN` | la sesión se declaró no dictada | marcar en la de reemplazo |
+| `NOT_IN_ROSTER` | un `studentId` de las marcas no está en la lista | refrescar la lista |
+| `SESSION_IN_FUTURE` | la sesión es de una fecha futura | esperar al día |
+
+**Comportamiento**
+
+- `enrollment.search`: `found` = existe la Persona con esa cédula;
+  `studentId` es `null` si no hay ficha en `Estudiantes` (llenar
+  `/registro-estudiante` primero). `currentMembership` = última membresía
+  `ACTIVE` (puede estar vencida: `validToday = false`).
+- `enrollment.complete`: exige `studentStatus` `PENDING_REVIEW` o `INACTIVE`
+  y ninguna membresía vigente hoy; plan y grupo activos; cupo (miembros del
+  grupo sin contar `WITHDRAWN`); monto = `priceCop`, o `priceOverrideCop` con
+  `overrideReason`. Escribe, en orden: `Consentimientos` (`PERSONAL_DATA`,
+  `STAFF_ENROLLMENT`) → ítem `PLAN_FEE` `PAID` → `Payments` (`ENROLLMENT`) →
+  `Memberships` (desde hoy, `PLAN_VALIDITY_DAYS` inclusivos) → `Estudiantes`
+  `ACTIVE` → ítem siguiente `OPEN` (`dueDate = endsOn + 1`, precio de lista)
+  → `Users` `STUDENT` si no existe → `Log`. `initialPin` (4 dígitos) solo se
+  devuelve la vez que se crea el usuario; `null` si ya existía o la persona no
+  tiene teléfono.
+- `account.markPaid`: pago completo del ítem. Si es `PLAN_FEE`, la membresía
+  anterior pasa a `SUPERSEDED`, se crea una nueva desde hoy con el mismo plan
+  y grupo, y un `PLAN_FEE` siguiente `OPEN`. `concept`: `PLAN_FEE` →
+  `MONTHLY_DUE`, `DROP_IN` → `DROP_IN`, `ADJUSTMENT` → `OTHER`.
+- `account.voidItem`: `reason` obligatorio. Con `withdrawFromGroup: true` la
+  membresía del ítem pasa a `WITHDRAWN`; si el estudiante queda sin
+  membresías `ACTIVE`, pasa a `INACTIVE` (así puede volver a inscribirse en
+  otro grupo).
+- `account.payments`: recibos cuyo `receivedAt` (fecha Bogotá) cae en el
+  rango, en orden de `receiptNumber`; `byMethod` trae siempre las 4 llaves.
+- Recibos: `receiptNumber` entero consecutivo (máximo + 1) calculado bajo
+  lock; `receiptLabel` = `RC-000123`.
+- `sessions.generate`: una sesión por grupo activo y por fecha cuyo día
+  coincide con `weekday`; las que ya existen (grupo + fecha) cuentan como
+  `skipped`, así que repetirlo no duplica.
+- Lista de una sesión: `INSCRITO` se deriva de `Memberships` (última
+  membresía no `WITHDRAWN` del estudiante en ese grupo, iniciada en o antes
+  de la fecha); `SUELTA`/`REPOSICION` vienen de `RosterEntries`. `alert` solo
+  aplica a `INSCRITO` y refleja el saldo antes de esa clase.
+- `sessions.addDropIn`: monto = `DROP_IN_PRICE_COP`; crea ítem `DROP_IN`
+  `PAID`, pago `DROP_IN` y entrada `SUELTA`.
+- `sessions.addMakeUp`: plan vigente en la fecha de la sesión de reposición;
+  no descuenta. Las reposiciones copiadas desde una clase no dictada no
+  cuentan para el límite mensual.
+- `sessions.markNotGiven`: copia `INSCRITO`+`SUELTA`+`REPOSICION` a la de
+  reemplazo como `REPOSICION` (`sourceSessionId` = la no dictada), sin validar
+  vigencia y sin duplicados; sobre cupo procede con `overCapacity: true`.
+- `attendance.mark`: idempotente — agrega una fila solo si cambia el estado
+  del estudiante; la primera marca pasa la sesión a `GIVEN`. Descuenta solo
+  `PRESENT` + `INSCRITO` + plan `PACKAGE` vigente con saldo; nunca bloquea:
+  sin saldo o vencido registra `decremented = FALSE` y la lista muestra la
+  alerta. Corregir una marca corrige el saldo (se deriva de la última fila).
 
 ---
 

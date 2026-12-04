@@ -11,8 +11,9 @@
 var ROUTES = {
   // auth
   'auth.login':               { fn: authLogin,          isPublic: true },
-  'auth.verify':           { fn: authVerify,         roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
-  'auth.changePin':          { fn: authChangePin,      roles: ['ALUMNO', 'RECEPCION', 'ADMIN', 'PROFESOR'] },
+  // Users sheet (docs/09): login only ever issues STAFF | TEACHER | STUDENT.
+  'auth.verify':           { fn: authVerify,         roles: ['STAFF', 'TEACHER', 'STUDENT'] },
+  'auth.changePin':          { fn: authChangePin,      roles: ['STAFF', 'TEACHER', 'STUDENT'] },
 
   // student
   'student.summary':           { fn: studentSummary,       roles: ['ALUMNO'] },
@@ -53,12 +54,34 @@ var ROUTES = {
   'schedule.upcoming':          { fn: scheduleUpcoming,   roles: ['ALUMNO', 'RECEPCION', 'ADMIN'] },
 
   // public beta registration (/registro-estudiante) — see Registration.gs.
-  // isPublic: true because there is no staff session token yet; the shared
-  // BACKEND_API_KEY (checked above, before routing) is the only gate.
+  // submit/lookup are isPublic: the person registering has no session; the
+  // shared BACKEND_API_KEY (checked above, before routing) is the only gate.
+  // recent/detail are Gestión views and require a STAFF login (docs/09 §2).
   'registration.submit':  { fn: registrationSubmit,  isPublic: true },
   'registration.lookup':  { fn: registrationLookup,  isPublic: true },
-  'registration.recent':  { fn: registrationRecent,  isPublic: true },
-  'registration.detail':  { fn: registrationDetail,  isPublic: true }
+  'registration.recent':  { fn: registrationRecent,  roles: ['STAFF'] },
+  'registration.detail':  { fn: registrationDetail,  roles: ['STAFF'] },
+
+  // MVP launch (docs/09 §4) — roles STAFF | TEACHER | STUDENT only.
+  // TEACHER on sessions.* / attendance.mark: only sessions they teach.
+  // STUDENT on account.statement: the studentId comes from the token.
+  'plans.list':             { fn: plansList,             roles: ['STAFF'] },
+  'groups.list':            { fn: groupsList,            roles: ['STAFF', 'TEACHER'] },
+  'enrollment.search':      { fn: enrollmentSearch,      roles: ['STAFF'] },
+  'enrollment.complete':    { fn: enrollmentComplete,    roles: ['STAFF'] },
+  'account.statement':      { fn: accountStatement,      roles: ['STAFF', 'STUDENT'] },
+  'account.overdue':        { fn: accountOverdue,        roles: ['STAFF'] },
+  'account.markPaid':       { fn: accountMarkPaid,       roles: ['STAFF'] },
+  'account.voidItem':       { fn: accountVoidItem,       roles: ['STAFF'] },
+  'account.payments':       { fn: accountPayments,       roles: ['STAFF'] },
+  'sessions.generate':      { fn: sessionsGenerate,      roles: ['STAFF'] },
+  'sessions.create':        { fn: sessionsCreate,        roles: ['STAFF'] },
+  'sessions.list':          { fn: sessionsList,          roles: ['STAFF', 'TEACHER'] },
+  'sessions.roster':        { fn: sessionsRoster,        roles: ['STAFF', 'TEACHER'] },
+  'sessions.addDropIn':     { fn: sessionsAddDropIn,     roles: ['STAFF'] },
+  'sessions.addMakeUp':     { fn: sessionsAddMakeUp,     roles: ['STAFF'] },
+  'sessions.markNotGiven':  { fn: sessionsMarkNotGiven,  roles: ['STAFF'] },
+  'attendance.mark':        { fn: attendanceMark,        roles: ['STAFF', 'TEACHER'] }
 };
 
 function doPost(e) {

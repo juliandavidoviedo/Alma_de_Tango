@@ -31,7 +31,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 
-for (const file of ['Lib.gs', 'Mappers.gs']) {
+for (const file of ['Lib.gs', 'Rules.gs', 'Mappers.gs']) {
   vm.runInContext(fs.readFileSync(path.join(SCRIPT_DIR, file), 'utf8'), sandbox, {
     filename: file
   });
@@ -241,6 +241,108 @@ hasExactKeys('toRegistrationDetailDto_.consents[0]', detail.consents[0], [
   'captureChannel', 'guardianAcceptedBy'
 ]);
 check('toRegistrationDetailDto_ guardian fields null for adult', detail.person.guardianFullName === null);
+
+console.log('contract: MVP DTO field names (docs/09 §6)');
+
+// Normalized objects, shaped like MvpCommon.gs's normalizers produce them.
+const mvpPlan = { planId: 'PLN_test', name: 'Paquete 8 clases', planType: 'PACKAGE', classesIncluded: 8,
+  priceCop: 200000, validityDays: 30, active: true };
+const mvpGroup = { groupId: 'GRP_test', name: 'Tango básico lunes', level: 'BASICO', weekday: 'MON',
+  startTime: '19:00', endTime: '20:30', room: 'Salón 1', teacherUserId: 'USR_teacher', capacity: 20, active: true };
+const mvpMembership = { membershipId: 'MEM_test', studentId: 'STU_test', planId: 'PLN_test', groupId: 'GRP_test',
+  status: 'ACTIVE', startsOn: '2026-12-01', endsOn: '2026-12-30', classesIncluded: 8, paymentId: 'PAY_test',
+  createdAt: '2026-12-01T10:00:00-05:00' };
+const mvpStudent = { studentId: 'STU_test', personId: 'PER_test', fullName: 'Estudiante Prueba Uno',
+  phone: '3000000000', studentStatus: 'ACTIVE' };
+const mvpPayment = { paymentId: 'PAY_test', receiptNumber: 42, externalReceiptRef: '', studentId: 'STU_test',
+  accountItemId: 'ACI_test', concept: 'ENROLLMENT', amountCop: 200000, method: 'CASH', reference: '',
+  receivedBy: 'USR_staff', receivedAt: '2026-12-01T10:00:00-05:00' };
+const mvpItem = { accountItemId: 'ACI_test', studentId: 'STU_test', membershipId: 'MEM_test', itemType: 'PLAN_FEE',
+  description: 'Paquete 8 clases', amountCop: 200000, dueDate: '2026-12-31', periodStart: '2026-12-31',
+  periodEnd: '2027-01-29', status: 'OPEN', paymentId: '', voidReason: '', createdAt: '2026-12-01T10:00:00-05:00' };
+const mvpSession = { sessionId: 'SES_test', groupId: 'GRP_test', date: '2026-12-07', startTime: '19:00',
+  endTime: '20:30', room: 'Salón 1', teacherUserId: 'USR_teacher', capacity: 20, status: 'SCHEDULED',
+  replacementSessionId: '', notGivenReason: '' };
+
+const MEMBERSHIP_KEYS = ['membershipId', 'planId', 'planName', 'planType', 'groupId', 'groupName', 'status',
+  'startsOn', 'endsOn', 'validToday', 'daysLeft', 'classesIncluded', 'classesUsed', 'classesRemaining'];
+const RECEIPT_KEYS = ['paymentId', 'receiptNumber', 'receiptLabel', 'studentId', 'studentName', 'concept',
+  'description', 'amountCop', 'method', 'reference', 'externalReceiptRef', 'receivedBy', 'receivedAt'];
+const ITEM_KEYS = ['accountItemId', 'studentId', 'itemType', 'description', 'amountCop', 'dueDate',
+  'periodStart', 'periodEnd', 'status', 'daysOverdue', 'paymentId', 'receiptLabel'];
+const SUMMARY_KEYS = ['sessionId', 'groupId', 'groupName', 'date', 'startTime', 'endTime', 'room',
+  'teacherUserId', 'teacherName', 'capacity', 'attendeeCount', 'status', 'replacementSessionId'];
+const ATTENDEE_KEYS = ['studentId', 'fullName', 'attendeeType', 'rosterEntryId', 'sourceSessionId',
+  'attendance', 'classesRemaining', 'alert'];
+
+const membershipDto = sandbox.toMembershipDto_(mvpMembership, mvpPlan, mvpGroup,
+  { validToday: true, daysLeft: 25, classesUsed: 2, classesRemaining: 6 });
+const receiptDto = sandbox.toReceiptDto_(mvpPayment, 'Estudiante Prueba Uno', 'Paquete 8 clases');
+const itemDto = sandbox.toAccountItemDto_(mvpItem, '2027-01-05', null);
+const summaryDto = sandbox.toSessionSummaryDto_(mvpSession, 'Tango básico lunes', 'Profesora Prueba', 1);
+const attendeeDto = sandbox.toRosterAttendeeDto_({ studentId: 'STU_test', fullName: 'Estudiante Prueba Uno',
+  attendeeType: 'INSCRITO', rosterEntryId: null, sourceSessionId: null, attendance: 'PRESENT',
+  classesRemaining: 6, alert: null });
+const rosterDto = sandbox.toSessionRosterDto_(summaryDto, [attendeeDto]);
+
+const mvpDtos = [
+  ['toPlanDto_', sandbox.toPlanDto_(mvpPlan),
+    ['planId', 'name', 'planType', 'classesIncluded', 'priceCop', 'validityDays', 'active']],
+  ['toGroupDto_', sandbox.toGroupDto_(mvpGroup, 'Profesora Prueba', 12),
+    ['groupId', 'name', 'level', 'weekday', 'startTime', 'endTime', 'room', 'teacherUserId', 'teacherName',
+     'capacity', 'enrolledCount', 'active']],
+  ['toMembershipDto_', membershipDto, MEMBERSHIP_KEYS],
+  ['toEnrollmentCandidateDto_', sandbox.toEnrollmentCandidateDto_(personaRow, mvpStudent, false, true, membershipDto),
+    ['found', 'studentId', 'personId', 'fullName', 'phone', 'studentStatus', 'isMinor', 'hasPrivacyConsent',
+     'currentMembership']],
+  ['toEnrollmentCandidateDto_ (not found)', sandbox.toEnrollmentCandidateDto_(null, null, false, false, null),
+    ['found', 'studentId', 'personId', 'fullName', 'phone', 'studentStatus', 'isMinor', 'hasPrivacyConsent',
+     'currentMembership']],
+  ['toReceiptDto_', receiptDto, RECEIPT_KEYS],
+  ['toAccountItemDto_', itemDto, ITEM_KEYS],
+  ['toAccountStatementDto_', sandbox.toAccountStatementDto_(mvpStudent, membershipDto, [itemDto]),
+    ['studentId', 'fullName', 'studentStatus', 'currentMembership', 'items', 'openBalanceCop', 'overdueBalanceCop']],
+  ['toOverdueRowDto_', sandbox.toOverdueRowDto_(itemDto, mvpStudent, 'Tango básico lunes'),
+    ['accountItemId', 'studentId', 'fullName', 'phone', 'groupName', 'description', 'amountCop', 'dueDate',
+     'daysOverdue']],
+  ['toCashReportDto_', sandbox.toCashReportDto_([receiptDto]), ['receipts', 'totalCop', 'byMethod']],
+  ['toCashReportDto_.byMethod', sandbox.toCashReportDto_([receiptDto]).byMethod, ['CASH', 'BANK_TRANSFER', 'CARD', 'QR']],
+  ['toSessionSummaryDto_', summaryDto, SUMMARY_KEYS],
+  ['toRosterAttendeeDto_', attendeeDto, ATTENDEE_KEYS],
+  ['toSessionRosterDto_', rosterDto, ['session', 'attendees', 'capacityLeft']],
+  ['toCompleteEnrollmentResultDto_',
+    sandbox.toCompleteEnrollmentResultDto_('STU_test', membershipDto, receiptDto, itemDto, '4821'),
+    ['studentId', 'studentStatus', 'membership', 'receipt', 'nextDue', 'initialPin']],
+  ['toMarkPaidResultDto_', sandbox.toMarkPaidResultDto_(itemDto, receiptDto, membershipDto, itemDto),
+    ['item', 'receipt', 'membership', 'nextDue']],
+  ['toMarkNotGivenResultDto_', sandbox.toMarkNotGivenResultDto_(summaryDto, rosterDto, 1, false),
+    ['session', 'replacement', 'copiedCount', 'overCapacity']]
+];
+
+for (const [name, dto, expected] of mvpDtos) {
+  hasExactKeys(name, dto, expected);
+  hasNoSpanishKeys(name + ' (no Spanish keys)', dto);
+}
+
+console.log('contract: MVP mapping behavior');
+
+check('receiptLabel formatted', receiptDto.receiptLabel === 'RC-000042', receiptDto.receiptLabel);
+check('empty reference → null', receiptDto.reference === null && receiptDto.externalReceiptRef === null);
+check('OPEN item past due has daysOverdue', itemDto.daysOverdue === 5, `got ${itemDto.daysOverdue}`);
+check('PAID item never overdue',
+  sandbox.toAccountItemDto_(Object.assign({}, mvpItem, { status: 'PAID', paymentId: 'PAY_test' }), '2027-01-05', 42).daysOverdue === 0);
+check('item receiptLabel from receipt number',
+  sandbox.toAccountItemDto_(Object.assign({}, mvpItem, { status: 'PAID' }), '2027-01-05', 7).receiptLabel === 'RC-000007');
+const statement = sandbox.toAccountStatementDto_(mvpStudent, null, [itemDto,
+  sandbox.toAccountItemDto_(Object.assign({}, mvpItem, { dueDate: '2027-02-01' }), '2027-01-05', null)]);
+check('statement open balance sums OPEN items', statement.openBalanceCop === 400000, `got ${statement.openBalanceCop}`);
+check('statement overdue balance sums only overdue', statement.overdueBalanceCop === 200000, `got ${statement.overdueBalanceCop}`);
+check('unlimited plan exposes classesIncluded null',
+  sandbox.toPlanDto_(Object.assign({}, mvpPlan, { planType: 'MONTHLY_UNLIMITED' })).classesIncluded === null);
+check('session without group → groupId null',
+  sandbox.toSessionSummaryDto_(Object.assign({}, mvpSession, { groupId: '' }), null, '', 0).groupId === null);
+check('capacityLeft = capacity − attendees', rosterDto.capacityLeft === 19, `got ${rosterDto.capacityLeft}`);
+check('cash report totals by method', sandbox.toCashReportDto_([receiptDto]).byMethod.CASH === 200000);
 
 console.log('contract: mapping behavior');
 
