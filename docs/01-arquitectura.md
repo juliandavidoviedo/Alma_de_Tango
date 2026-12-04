@@ -133,3 +133,45 @@ src/
 Todo el sistema opera en `America/Bogota`. El Apps Script se configura con esa
 zona en `appsscript.json`; el frontend nunca envía fechas locales del dispositivo
 para operaciones de negocio — el timestamp lo pone siempre el backend.
+
+## Arquitectura del MVP de lanzamiento (diciembre 2026)
+
+> Esta sección manda sobre las anteriores donde haya diferencia. La sección "Estructura del proyecto Lovable" es histórica: el frontend real es React escrito a mano (ver `docs/10`, D-02).
+
+```
+Navegador / PWA  (React 19 + TS + Vite + Tailwind v4, Netlify)
+   │  POST /.netlify/functions/api   {action, token, data}
+   ▼
+Proxy Netlify Function  — agrega la clave compartida del lado servidor
+   │  POST {action, apiKey, token, data}
+   ▼
+Apps Script Web App  — doPost → tabla ROUTES (48 rutas dominio.verbo)
+   │  Rules.gs (reglas puras) · Mappers.gs (única frontera de DTO) · withLock_ en escrituras
+   ▼
+Google Sheets piloto — hojas de registro + 9 hojas del MVP
+```
+
+**Capas y responsabilidades**
+
+| Capa | Archivo(s) | Regla |
+|---|---|---|
+| Router | `Code.gs` | Una ruta = un handler; `isPublic` solo para el pre-registro; el resto exige token y rol. |
+| Dominio | `Enrollment.gs`, `Account.gs`, `Sessions.gs`, `Registration.gs` | Orquestan lectura/escritura; toda escritura dentro de `withLock_`. |
+| Reglas | `Rules.gs` | Funciones puras sin Apps Script: vigencia, elegibilidad de reposición, descuento, mora, recibos. Probadas en Node. |
+| DTO | `Mappers.gs` | Única frontera entre filas de hoja y JSON de la API. |
+| Infraestructura | `Lib.gs`, `MvpCommon.gs` | Único lugar que toca `SpreadsheetApp`; caché de tablas por ejecución. |
+| Arranque | `Setup.gs` | Crea hojas con encabezados (idempotente) y usuarios de personal sin dejar el PIN en el repo. |
+
+**Decisiones de modelo**
+- Los inscritos de una sesión se derivan de `Memberships`; `RosterEntries` solo guarda sueltas y reposiciones.
+- Las clases usadas se calculan desde `Attendance` (no hay contador): corregir una marca corrige el saldo.
+- `Attendance`, `RosterEntries` y `Payments` son de solo agregar; `AccountItems` solo cambia de estado.
+- Recibos consecutivos calculados bajo el lock y mostrados como `RC-000001`.
+
+**Roles:** `STAFF` (Gestión y dirección), `TEACHER`, `STUDENT`. Login por teléfono + PIN contra la hoja `Users`; token firmado con un secreto en Script Properties.
+
+**Frontend:** el adaptador `src/lib/api` alterna `mock` (demo en memoria, por defecto) y `pilot` (proxy real) con `VITE_APP_MODE`. Los DTO del MVP viven en `mvp-types.ts` y reflejan `docs/09` §6. Las rutas protegidas redirigen a `/ingresar` solo en modo piloto.
+
+**Pruebas:** 406 verificaciones sin dependencias (contrato, rutas congeladas, reglas puras y flujos de punta a punta sobre una hoja en memoria). En frontend: typecheck, lint y build en ambos modos. Falta una prueba de humo con Playwright contra el piloto desplegado.
+
+**Límites conocidos:** el techo de Sheets (`docs/10`, D-01), la concurrencia serializada por `LockService` y la latencia de Apps Script. Son los primeros puntos a medir el día del lanzamiento.

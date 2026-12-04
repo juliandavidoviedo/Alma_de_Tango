@@ -3,7 +3,7 @@
 Living state of the Alma Platform project. Read this first at the start of a
 session; the detailed reasoning lives in [`docs/`](docs/).
 
-**Last updated:** 2026-08-13
+**Last updated:** 2026-12-04
 
 ---
 
@@ -11,7 +11,7 @@ session; the detailed reasoning lives in [`docs/`](docs/).
 
 **Alma Platform** — SaaS for dance academies.
 **First customer:** Alma de Tango (Bogotá).
-**Stage:** MVP, nothing deployed.
+**Stage:** MVP launch in progress (5-day plan, `docs/09`). Backend and frontend built and tested locally; nothing deployed to Apps Script yet.
 
 The platform is the product; Alma de Tango is the first tenant, not the target.
 Every decision must survive a second academy.
@@ -102,33 +102,40 @@ the frozen route set and the absence of every legacy name in both code and docs.
 
 ## Repository status
 
-**Branch:** `claude/alma-tango-crm-mvp-uir05o`
-**Remote:** `juliandavidoviedo/Alma_de_Tango` (default branch `main` is still empty)
-**Working tree:** clean, fully pushed.
+**Working branch:** `claude/alma-tango-crm-mvp-nf1u12` (never merge to `main` without the product owner's approval)
+**Remote:** `juliandavidoviedo/Alma_de_Tango` — **public repository** (see `docs/10` D-09: make private before real data)
+**Frontend:** `juliandavidoviedo/juliandavidoviedo-alma-platform-demo`, branch `feature/demo-v0.1` (PR #1 open, not merged), Netlify deploy previews.
 
 ```
-dfcc1fc  refactor(api): translate route action names to English
-3808435  refactor(api): translate public API contract to English
-878031c  refactor(api): translate internal identifiers to English
-f265770  Plan del MVP de CRM para Alma de Tango + backend Apps Script
+d76bf4f  docs(data-model): document the 9 MVP sheets (§12)
+c3c25b3  test(backend): end-to-end MVP flows over an in-memory spreadsheet
+d9bd292  feat(backend): add the 17 MVP routes (enrollment, account, sessions, attendance)
+2ebe2f1  feat(backend): Users-based auth, sheet setup and pilot-schema audit log
+18d9bb2  feat(backend): add pure MVP business rules with Node tests
+67e269e  docs: add MVP launch implementation spec
+dd3dcf3  docs: add decision log for CTO review
 ```
 
-`f265770` and `878031c` are authored `Julian Oviedo <juliandavidoviedo@gmail.com>`
-by agreement and must not be rewritten.
+`f265770` and `878031c` are authored by the product owner by agreement and must not be rewritten.
 
 ```
-backend/apps-script/   10 .gs modules + appsscript.json + README
-backend/tests/         contract.test.js, routes.test.js
-docs/                  00–08
+backend/apps-script/   router (Code.gs, 48 routes), Lib.gs (only SpreadsheetApp user),
+                       Mappers.gs (only DTO boundary), Rules.gs (pure MVP rules),
+                       MvpCommon.gs, Enrollment.gs, Account.gs, Sessions.gs, Setup.gs,
+                       Auth.gs (Users sheet), Registration.gs + legacy CRM modules
+backend/tests/         contract, routes, rules, flows (doPost over fake Apps Script services)
+docs/                  00–10 (09 = MVP spec, 10 = decision log for the CTO)
 package.json           v0.2.0, private, zero dependencies
 ```
 
 ### Tests
 
 ```
-npm test        →  110/110 checks passed
-  test:contract →  47/47   DTO field names + mapping behavior (incl. registration DTOs)
-  test:routes   →  63/63   route registry, handlers, naming, legacy absence, docs sync
+npm test        →  406 checks passed
+  test:contract →   92  DTO field names + mapping behavior
+  test:routes   →  136  route registry (48 frozen), handlers, naming, legacy absence, docs sync
+  test:rules    →   76  pure business rules (validity, make-up eligibility, decrement, overdue, receipts)
+  test:flows    →  102  end-to-end MVP flows through doPost against an in-memory spreadsheet
 ```
 
 No framework, no dependencies, no `npm install` required.
@@ -145,7 +152,39 @@ grep -rln SpreadsheetApp --include=*.gs backend/apps-script | grep -v Lib.gs
 
 ---
 
-## Pilot Prototype v0.2 — Gestión, payments, rooms, consent (current)
+## MVP launch (current) — staff-led enrollment, dues, rosters, attendance
+
+Spec: [`docs/09-plan-mvp-lanzamiento.md`](docs/09-plan-mvp-lanzamiento.md). Decisions: [`docs/10-decisiones-para-cto.md`](docs/10-decisiones-para-cto.md). Process maps and wireframes live in the design canvas shared with the director (not in the repo).
+
+**Decided with the product owner (2026-11/12):**
+- Gestión (operator) enrolls; the public form `/registro-estudiante` becomes a *pre-registration* (`PENDING_REVIEW`) that staff complete.
+- Roster attendee types `INSCRITO | SUELTA | REPOSICION`. Drop-in is paid and never decrements; make-up needs a valid plan on that date and capacity, never decrements; only `INSCRITO` on a package plan decrements.
+- Class not given → session `NOT_GIVEN`, nobody decremented, confirmed attendees copied to a replacement session as `REPOSICION`; student message is manual (WhatsApp) in the MVP.
+- Dues: account items sorted by days overdue; staff mark paid. No online payments, no automatic notifications, no events module in the MVP.
+- Roles: `STAFF`, `TEACHER`, `STUDENT`, login by phone + PIN from the new `Users` sheet.
+
+**Built (not deployed):**
+- Backend: 9 new sheets (`Users`, `Plans`, `Groups`, `Memberships`, `Sessions`, `RosterEntries`, `Attendance`, `Payments`, `AccountItems`), 17 new routes (`plans.*`, `groups.*`, `enrollment.*`, `account.*`, `sessions.*`, `attendance.mark`), `Setup.gs` editor entry points `setupMvpSheets()` and `createStaffUserFromProperty()`. Classes used are derived from `Attendance`, not a counter. Receipts are sequential under the lock (`RC-000001`).
+- Frontend: `/ingresar` (phone + PIN), Gestión → *Academia* tab (Inscribir, Lista de clase, Mensualidades, Caja), `/teacher` attendance, `/student/cuenta`. Works fully in mock mode; pilot mode needs the backend deployed. Typecheck, lint and build pass in both modes.
+
+**Human steps for Google (day 1), no secrets in the repo:**
+1. Link a standard Google Cloud project to the Apps Script project; enable Apps Script API and Sheets API; configure the OAuth consent screen.
+2. Script Properties: keep `SPREADSHEET_ID`, `BACKEND_API_KEY`; add `PLATFORM_TOKEN_SECRET` (long random value).
+3. `clasp push`, then run `setupMvpSheets()` once from the editor (idempotent).
+4. Per staff/teacher user: set `SETUP_NEW_USER` (`{"phone","displayName","role"}`) and run `createStaffUserFromProperty()`; the PIN appears once in the execution log; the property is deleted.
+5. Fill `Plans` and `Groups` (weekday `MON..SUN`, time text `19:00`, `teacherUserId` from `Users`).
+6. New Web App deployment; update Netlify `APPS_SCRIPT_URL` if the `/exec` URL changes; redeploy; set `VITE_APP_MODE=pilot` on the pilot site.
+
+**Known gaps:**
+- Old logins (`ALUMNO`/`RECEPCION` from the legacy model) no longer work; all users come from `Users`.
+- Legacy `/inscripcion` page still calls `enrollment.create`, which does not exist (route redirects to `/registro-estudiante`; remove the dead call).
+- In pilot mode `/student` still uses the legacy `student.summary`.
+- Playwright smoke test (`docs/09` §8) not written yet.
+- 12 open business questions in `docs/09` §10 (validity on late payment, receipt book vs system numbering, make-up limits, student PINs, etc.).
+
+---
+
+## Pilot Prototype v0.2 — Gestión, payments, rooms, consent (previous)
 
 **Pivot, 2026-08-13:** further on-site discovery at Alma de Tango validated a
 broader, more accurate pilot scope than the teacher-attendance-first framing
