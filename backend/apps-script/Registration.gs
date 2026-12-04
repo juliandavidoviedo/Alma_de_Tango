@@ -52,7 +52,7 @@ function isMinorFromBirthDate_(birthDateIso) {
   return age < 18;
 }
 
-/** Log.gs's own schema (logId, entityType, entityId, action, actedBy, source, timestamp, metadata) — distinct from Lib.gs's `log_()`, which targets the older Log shape used by the rest of the backend. */
+/** Pilot `Log` schema (logId, entityType, entityId, action, actedBy, source, timestamp, metadata). Lib.gs's `audit_()` generalizes this for the MVP routes; kept as-is so registration stays untouched. */
 function writeRegistrationLog_(entityType, entityId, action, actedBy, metadata) {
   try {
     appendRow_('Log', {

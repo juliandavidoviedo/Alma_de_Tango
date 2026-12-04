@@ -37,6 +37,41 @@ function sheet_(name) {
   return s;
 }
 
+/**
+ * Creates `name` if missing and makes sure row 1 holds every header in
+ * `headers` (missing ones are appended at the end; existing columns are never
+ * moved, renamed or removed), so it is safe to run again. Columns listed in
+ * `textColumns` get the plain-text number format, so dates (`yyyy-MM-dd`),
+ * times (`19:00`) and phones stay text instead of being re-parsed by Sheets.
+ */
+function ensureSheet_(name, headers, textColumns) {
+  var ss = spreadsheet_();
+  var s = ss.getSheetByName(name);
+  var created = false;
+  if (!s) {
+    s = ss.insertSheet(name);
+    created = true;
+  }
+  var lastColumn = s.getLastColumn();
+  var current = lastColumn > 0
+    ? s.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (c) { return String(c).trim(); })
+    : [];
+  var missing = headers.filter(function (h) { return current.indexOf(h) === -1; });
+  if (missing.length) {
+    var start = current.join('') === '' ? 1 : lastColumn + 1;
+    s.getRange(1, start, 1, missing.length).setValues([missing]);
+    current = start === 1 ? missing : current.concat(missing);
+  }
+  s.setFrozenRows(1);
+  if (s.getMaxRows() > 1) {
+    (textColumns || []).forEach(function (column) {
+      var index = current.indexOf(column);
+      if (index !== -1) s.getRange(2, index + 1, s.getMaxRows() - 1, 1).setNumberFormat('@');
+    });
+  }
+  return { sheet: name, created: created, addedColumns: missing };
+}
+
 /** Header row of a sheet as { columnName: zeroBasedIndex }. */
 function headers_(name) {
   var s = sheet_(name);
@@ -210,6 +245,22 @@ function addDays_(date, days) {
   return dateIso_(d);
 }
 
+/** ISO timestamp text, whether the cell holds a Date or the text we wrote. */
+function timestampIso_(value) {
+  if (!value) return '';
+  if (value instanceof Date) return Utilities.formatDate(value, TZ, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  return String(value);
+}
+
+/** `HH:mm` text for a time cell ("19:00" or a Date Sheets parsed it into). */
+function timeText_(value) {
+  if (value === '' || value === null || value === undefined) return '';
+  if (value instanceof Date) return Utilities.formatDate(value, TZ, 'HH:mm');
+  var parts = String(value).trim().split(':');
+  if (parts.length < 2) return String(value).trim();
+  return ('0' + Number(parts[0])).slice(-2) + ':' + ('0' + Number(parts[1])).slice(-2);
+}
+
 /** Minutes elapsed today, in Bogota time. */
 function minutesOfDay_(date) {
   var text = Utilities.formatDate(date || now_(), TZ, 'HH:mm');
@@ -267,19 +318,32 @@ function AppError(code, message) {
 
 // ---------------------------------------------------------------- log
 
-function log_(level, user, action, detail) {
+/**
+ * Audit row in the pilot `Log` schema (logId, entityType, entityId, action,
+ * actedBy, source, timestamp, metadata) — docs/02 §11. Generalizes
+ * Registration.gs's `writeRegistrationLog_`. Never throws.
+ */
+function audit_(entityType, entityId, action, actedBy, metadata, source) {
   try {
     appendRow_('Log', {
+      logId: newId_('LOG'),
+      entityType: entityType || 'SYSTEM',
+      entityId: entityId || '',
+      action: action || '',
+      actedBy: actedBy || '',
+      source: source || 'BACKEND',
       timestamp: nowIso_(),
-      nivel: level,
-      usuario: user || '',
-      accion: action || '',
-      detalle: typeof detail === 'string' ? detail : JSON.stringify(detail || {})
+      metadata: typeof metadata === 'string' ? metadata : JSON.stringify(metadata || {})
     });
   } catch (e) {
     // A logging failure must never take down the real operation.
-    console.error('log_ failed: ' + e);
+    console.error('audit_ failed: ' + e);
   }
+}
+
+/** Operational log (errors, logins) on top of `audit_`, same pilot schema. */
+function log_(level, user, action, detail) {
+  audit_('SYSTEM', '', action, user, { level: level, detail: detail });
 }
 
 // ---------------------------------------------------------------- lock
