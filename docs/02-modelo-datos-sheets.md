@@ -361,6 +361,73 @@ no dependen del número de fila, a diferencia de los IDs secuenciales
 
 ---
 
+## 12. MVP de lanzamiento — hojas nuevas en el spreadsheet piloto
+
+Especificación: `docs/09-plan-mvp-lanzamiento.md` §3. Viven en el **mismo**
+spreadsheet piloto del §11 (registro beta), con sus mismas convenciones:
+cabeceras camelCase en inglés, IDs `PREFIX_<uuid>` (`newId_`), fechas
+`yyyy-MM-dd`, horas `HH:mm`, timestamps ISO de Bogotá, pesos enteros
+(`…Cop`), booleanos `TRUE/FALSE`. Se crean con `setupMvpSheets()` (editor de
+Apps Script, idempotente: crea las que falten y agrega al final las
+cabeceras que falten, sin mover ni borrar nada). Ninguna hoja nueva tiene
+columnas de salud (EPS) ni biométricas.
+
+| Hoja | Prefijo | Cabeceras exactas | Mutabilidad |
+|---|---|---|---|
+| `Users` | `USR_` | `userId, personId, role, displayName, phone, pinHash, pinSalt, active, createdAt, updatedAt` | Mutable: `pinHash`, `pinSalt`, `active`, `updatedAt` |
+| `Plans` | `PLN_` | `planId, name, planType, classesIncluded, priceCop, validityDays, active, createdAt` | Catálogo editado a mano |
+| `Groups` | `GRP_` | `groupId, name, level, weekday, startTime, endTime, room, teacherUserId, capacity, active, createdAt, updatedAt` | Catálogo editado a mano |
+| `Memberships` | `MEM_` | `membershipId, studentId, planId, groupId, status, startsOn, endsOn, classesIncluded, paymentId, createdBy, createdAt, updatedAt` | Mutable solo `status`, `updatedAt` |
+| `Sessions` | `SES_` | `sessionId, groupId, date, startTime, endTime, room, teacherUserId, capacity, status, replacementSessionId, notGivenReason, createdBy, createdAt, updatedAt` | Mutable: `status`, `replacementSessionId`, `notGivenReason`, `updatedAt` |
+| `RosterEntries` | `ROS_` | `rosterEntryId, sessionId, studentId, attendeeType, sourceSessionId, paymentId, addedBy, createdAt` | **Append-only** |
+| `Attendance` | `ATT_` | `attendanceId, sessionId, studentId, attendeeType, status, membershipId, decremented, markedBy, markedAt` | **Append-only** (gana la última fila por sesión + estudiante) |
+| `AccountItems` | `ACI_` | `accountItemId, studentId, membershipId, itemType, description, amountCop, dueDate, periodStart, periodEnd, status, paymentId, voidReason, createdAt, updatedAt` | Mutable solo `status`, `paymentId`, `voidReason`, `updatedAt` |
+| `Payments` | `PAY_` | `paymentId, receiptNumber, externalReceiptRef, studentId, accountItemId, concept, amountCop, method, reference, receivedBy, receivedAt` | **Append-only** |
+
+**Enums**: `role` `STAFF|TEACHER|STUDENT`; `planType`
+`MONTHLY_UNLIMITED|PACKAGE`; `weekday` `MON..SUN`; `Memberships.status`
+`ACTIVE|SUPERSEDED|WITHDRAWN`; `Sessions.status` `SCHEDULED|GIVEN|NOT_GIVEN`;
+`attendeeType` `INSCRITO|SUELTA|REPOSICION`; `Attendance.status`
+`PRESENT|ABSENT`; `itemType` `PLAN_FEE|DROP_IN|ADJUSTMENT`;
+`AccountItems.status` `OPEN|PAID|VOID`; `concept`
+`ENROLLMENT|MONTHLY_DUE|DROP_IN|OTHER`; `method` `CASH|BANK_TRANSFER|CARD|QR`.
+
+**Llenado a mano (Gestión)**
+- `Plans`: `classesIncluded` solo para `PACKAGE` (vacío en
+  `MONTHLY_UNLIMITED`); `validityDays` vacío = 30.
+- `Groups`: `weekday` en inglés de tres letras (`MON`); `startTime`/`endTime`
+  como texto `19:00`; `teacherUserId` = `userId` de un usuario `TEACHER` (o
+  `STAFF`) de `Users`.
+- `Users`: no se escribe a mano — `STAFF`/`TEACHER` con
+  `createStaffUserFromProperty()` (ver `Setup.gs`), `STUDENT` lo crea
+  `enrollment.complete`. `pinHash`/`pinSalt` nunca se editan.
+
+`setupMvpSheets()` deja como **texto plano** las columnas de fecha y hora
+(`date`, `startsOn`, `endsOn`, `dueDate`, `periodStart`, `periodEnd`,
+`startTime`, `endTime`) y `Users.phone`, para que Sheets no las convierta en
+fechas/números. Si alguien las cambia, el backend igual las normaliza al
+leer (`dateIso_`, `timeText_`), pero las horas convertidas por Sheets pueden
+correrse si la zona horaria del spreadsheet no es `America/Bogota`.
+
+**Derivados, no almacenados**
+- `INSCRITO` de una sesión = última membresía no `WITHDRAWN` de cada
+  estudiante, si es de ese grupo y su primera membresía en el grupo empezó en
+  o antes de la fecha. `RosterEntries` guarda solo `SUELTA`/`REPOSICION`.
+- Clases usadas = filas `PRESENT` con `decremented = TRUE` (la última por
+  sesión + estudiante) de esa membresía; no hay contador.
+- Mora = días desde `dueDate` de un ítem `OPEN`.
+- `receiptNumber` = máximo + 1, calculado bajo lock; `RC-000123` es solo
+  formato. `externalReceiptRef` admite el número de un talonario físico.
+
+**Hojas existentes**: `Estudiantes` se actualiza (`studentStatus`,
+`joinedAt`, `updatedAt`); `Consentimientos` recibe filas con
+`captureChannel = STAFF_ENROLLMENT`; `Log` sigue append-only y ahora es el
+destino de todo el backend (`audit_()`/`log_()` en `Lib.gs` usan su esquema;
+`source = MVP_BACKEND` para las rutas del MVP, `BACKEND` para el log
+operativo). No se agregan columnas a hojas existentes.
+
+---
+
 ## Hojas auxiliares de resumen
 
 Dos hojas que alimentan Looker Studio sin obligarlo a recorrer las tablas
