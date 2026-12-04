@@ -8,9 +8,10 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "npm run test:contract && npm run test:routes && npm run test:rules",
+    "test": "npm run test:contract && npm run test:routes && npm run test:rules && npm run test:flows",
     "test:contract": "node backend/tests/contract.test.js",
     "test:routes": "node backend/tests/routes.test.js",
-    "test:rules": "node backend/tests/rules.test.js"
+    "test:rules": "node backend/tests/rules.test.js",
+    "test:flows": "node backend/tests/flows.test.js"
   }
 }
